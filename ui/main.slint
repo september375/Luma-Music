@@ -1,8 +1,11 @@
 import { Button, LineEdit, ScrollView, Slider } from "std-widgets.slint";
 export struct Track { title: string, artist: string, source: string }
 export component MainWindow inherits Window {
-    title: "Luma Music"; preferred-width: 1000px; preferred-height: 680px; min-width: 640px; min-height: 480px;
+    title: "Luma Music"; preferred-width: 1000px; preferred-height: 680px; min-width: 300px; min-height: 360px;
     in property <[Track]> tracks;
+    in property <bool> mobile: false;
+    in-out property <string> api-key;
+    property <bool> narrow: mobile || self.width < 650px;
     in-out property <string> query;
     in-out property <string> page: "Home";
     in property <string> status: "Ready";
@@ -18,7 +21,7 @@ export component MainWindow inherits Window {
     background: light ? #f1edf4 : #14131c;
     VerticalLayout { padding: 14px; spacing: 12px;
         HorizontalLayout { spacing: 12px;
-            if !compact: Rectangle { width: 184px; border-radius: 20px; background: light ? #ffffff : #252332;
+            if !compact && !narrow: Rectangle { width: 184px; border-radius: 20px; background: light ? #ffffff : #252332;
                 VerticalLayout { padding: 14px; spacing: 5px;
                     Text { text: "LUMA / MUSIC"; color: accent; font-size: 21px; font-weight: 800; }
                     for name in ["Home", "Discover", "Search", "Library", "Albums", "Artists", "Playlists", "Liked Songs", "Recently Played", "Queue", "Now Playing", "Settings"]: Button { text: name; clicked => { root.navigate(name); } }
@@ -28,10 +31,10 @@ export component MainWindow inherits Window {
             }
             Rectangle { border-radius: 22px; background: light ? #ffffff : (glass ? #302b40 : #202029);
                 VerticalLayout { padding: 20px; spacing: 12px;
-                    HorizontalLayout { Button { text: "Menu"; clicked => { compact = !compact; } } Text { text: page; font-size: 30px; font-weight: 700; color: light ? #201b29 : #ffffff; horizontal-stretch: 1; } }
+                    HorizontalLayout { if !narrow: Button { text: "Menu"; clicked => { compact = !compact; } } Text { text: page; font-size: 30px; font-weight: 700; color: light ? #201b29 : #ffffff; horizontal-stretch: 1; } }
                     HorizontalLayout { LineEdit { text <=> query; placeholder-text: "Search music or name a playlist"; accepted => { root.search(query); } } Button { text: "Search"; clicked => { root.search(query); } } }
-                    if page == "Playlists": HorizontalLayout { Button { text: "Create playlist"; clicked => { root.create-list(query); } } Button { text: "Delete selected"; clicked => { root.delete-list(); } } Button { text: "Set cover"; clicked => { root.cover(); } } }
-                    if page == "Settings": VerticalLayout { Button { text: light ? "Use dark theme" : "Use light theme"; clicked => { light = !light; root.save-settings(); } } Button { text: glass ? "Performance mode" : "Glass palette"; clicked => { glass = !glass; root.save-settings(); } } Button { text: "Change accent"; clicked => { accent = accent == #fa5278 ? #7799ff : #fa5278; root.save-settings(); } } }
+                    if page == "Playlists": HorizontalLayout { Button { text: "Create playlist"; clicked => { root.create-list(query); } } Button { text: "Delete selected"; clicked => { root.delete-list(); } } if !mobile: Button { text: "Set cover"; clicked => { root.cover(); } } }
+                    if page == "Settings": VerticalLayout { LineEdit { text <=> api-key; placeholder-text: "YouTube API key"; } Button { text: "Save API key"; clicked => { root.save-settings(); } } Button { text: light ? "Use dark theme" : "Use light theme"; clicked => { light = !light; root.save-settings(); } } Button { text: glass ? "Performance mode" : "Glass palette"; clicked => { glass = !glass; root.save-settings(); } } Button { text: "Change accent"; clicked => { accent = accent == #fa5278 ? #7799ff : #fa5278; root.save-settings(); } } }
                     if page == "Now Playing": Text { text: current; color: accent; font-size: 32px; wrap: word-wrap; }
                     ScrollView { VerticalLayout { spacing: 5px;
                         for track[i] in tracks: Rectangle { height: 58px; border-radius: 10px; background: light ? #eeeaf2 : #393448;
@@ -40,7 +43,7 @@ export component MainWindow inherits Window {
                                 Button { text: "Play"; clicked => { root.activate(i); } }
                                 Button { text: "Like"; clicked => { root.favorite(i); } }
                                 Button { text: "+Q"; clicked => { root.enqueue(i); } }
-                                Button { text: "+List"; clicked => { root.add-to-list(i); } }
+                                if !narrow: Button { text: "+List"; clicked => { root.add-to-list(i); } }
                                 if page == "Queue": Button { text: "Up"; clicked => { root.move-up(i); } }
                                 if page == "Queue" || page == "Playlists": Button { text: "Remove"; clicked => { root.remove(i); } }
                             }
@@ -50,11 +53,13 @@ export component MainWindow inherits Window {
                 }
             }
         }
+        if narrow: HorizontalLayout { for name in ["Home", "Search", "Library", "Settings"]: Button { text: name; clicked => { root.navigate(name); } } }
+        if narrow: HorizontalLayout { for name in ["Discover", "Playlists", "Liked Songs", "Queue"]: Button { text: name; clicked => { root.navigate(name); } } }
         Rectangle { height: 108px; border-radius: 20px; background: light ? #ffffff : #292637;
             VerticalLayout { padding: 10px; spacing: 5px;
                 Text { text: current; color: accent; font-weight: 700; }
                 Slider { minimum: 0; maximum: max(1, duration); value: position; changed(v) => { root.seek(v); } }
-                HorizontalLayout { Button { text: "Previous"; clicked => { root.previous(); } } Button { text: "Play / Pause"; clicked => { root.toggle(); } } Button { text: "Next"; clicked => { root.next(); } } Button { text: "Shuffle"; clicked => { root.shuffle(); } } Button { text: "Repeat"; clicked => { root.repeat(); } } Slider { minimum: 0; maximum: 1; value: volume; changed(v) => { root.volume-changed(v); } } }
+                HorizontalLayout { Button { text: "Previous"; clicked => { root.previous(); } } Button { text: "Play / Pause"; clicked => { root.toggle(); } } Button { text: "Next"; clicked => { root.next(); } } if !narrow: Button { text: "Shuffle"; clicked => { root.shuffle(); } } if !narrow: Button { text: "Repeat"; clicked => { root.repeat(); } } if !narrow: Slider { minimum: 0; maximum: 1; value: volume; changed(v) => { root.volume-changed(v); } } }
             }
         }
     }
