@@ -1,3 +1,4 @@
+mod embed;
 mod api;
 mod audio;
 mod database;
@@ -60,6 +61,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             audio::decode_audio,
+            embed::player_shell,
             library,
             clear,
             art,

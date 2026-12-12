@@ -135,7 +135,7 @@ impl Service {
                     ),
                 ]);
                 if mode == "Videos" {
-                    p.push(("videoCategoryId", "10"))
+                    p.extend([("videoCategoryId", "10"), ("videoEmbeddable", "true")])
                 }
                 "search"
             }

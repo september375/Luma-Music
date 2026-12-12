@@ -803,6 +803,46 @@ async function removeData(id) {
   invalidate(id);
   await Promise.all([144, 640].map((w) => media(id + ":" + w, null)));
 }
+async function showYouTube(track) {
+  const id = track.id;
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id))
+    return toast("Invalid YouTube video ID.");
+  player.token++;
+  player.pending = false;
+  player.pause();
+  dialog.classList.add("watch-video");
+  popup(`<div class="player-head">${label(track)}</div><div class="video-slot"></div>
+  <div class="player-help"><small>If playback is blocked, try YouTube directly.</small>
+  ${pill("external:" + id, ArrowUpRight, "Open in YouTube")}</div>`);
+  const slot = dialog.querySelector(".video-slot");
+  const frame = document.createElement("iframe");
+  frame.title = "YouTube · " + track.title;
+  frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  dialog.addEventListener(
+    "close",
+    () => {
+      frame.remove();
+      dialog.classList.remove("watch-video");
+    },
+    { once: true },
+  );
+  try {
+    const src =
+      native && location.protocol === "tauri:"
+        ? await call("player_shell", { id })
+        : "https://www.youtube.com/embed/" +
+          id +
+          "?autoplay=1&playsinline=1&controls=1";
+    if (!dialog.open || !slot.isConnected) return;
+    frame.src = src;
+    slot.append(frame);
+  } catch {
+    slot.textContent = "Could not start the in-app player.";
+  }
+}
+
 async function action(code) {
   const [k, ...parts] = code.split(":"),
     a = parts.join(":"),
@@ -833,11 +873,12 @@ async function action(code) {
     case "remote": {
       const t = remote[i];
       if (t.kind === "Video") {
-        player.pause();
-        return youtube(t.id);
+        return showYouTube(t);
       }
       return go(t.kind, t.id);
     }
+    case "external":
+      return youtube(a);
     case "channel":
       return youtube(arg, true);
     case "album":
