@@ -1,0 +1,78 @@
+name: Luma android
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Sign a release APK with your private signing secrets
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [aarch64, armv7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install SDK and NDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          cache-on-failure: false
+          cache-workspace-crates: false
+          key: android-${{ matrix.abi }}
+      - run: npm ci
+      - run: npm test
+      - run: npm run tauri -- android init --ci --skip-targets-install
+      - run: python android/prepare.py
+      - name: Build APK
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: npm run tauri -- android build --ci --apk --target ${{ matrix.abi }} ${{ !inputs.release && '--debug' || '' }}
+      - name: Collect debug APK
+        if: ${{ !inputs.release }}
+        run: |
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk' -print -quit)
+          cp "$apk" Luma-${{ matrix.abi }}-debug.apk
+      - name: Sign and verify release
+        if: inputs.release
+        env:
+          STORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -eu
+          trap 'rm -f "$RUNNER_TEMP/sign.jks"' EXIT
+          printf %s "$STORE" | base64 -d > "$RUNNER_TEMP/sign.jks"
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*unsigned*.apk' -print -quit)
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          out=Luma-${{ matrix.abi }}-signed.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/sign.jks" --ks-key-alias "$ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$out" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luma-android-${{ matrix.abi }}-${{ inputs.release && 'signed' || 'debug' }}
+          if-no-files-found: error
+          path: Luma-*.apk
+
