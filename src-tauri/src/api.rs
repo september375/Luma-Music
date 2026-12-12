@@ -125,6 +125,7 @@ impl Service {
                 p.extend([
                     ("q", q),
                     ("regionCode", region),
+                    ("order", "relevance"),
                     (
                         "type",
                         match mode {
@@ -141,6 +142,9 @@ impl Service {
             }
             _ => return Err("Choose music or enter a search".into()),
         };
+        if endpoint == "search" {
+            p.push(("fields","nextPageToken,items(id,snippet(title,channelId,channelTitle,thumbnails(default,medium)))"));
+        }
         let v = self.list(endpoint, &p, limit).await?;
         let mut rows = Vec::new();
         for item in v["items"].as_array().ok_or("Missing results")? {
@@ -158,24 +162,31 @@ impl Service {
             }
             rows.push(json!({"kind":kind,"id":id,"title":s["title"],"artist":s["videoOwnerChannelTitle"].as_str().or(s["channelTitle"].as_str()),"channel":s["channelId"],"art":s["thumbnails"]["medium"]["url"].as_str().or(s["thumbnails"]["default"]["url"].as_str()),"duration":item["contentDetails"]["duration"]}));
         }
-        if matches!(mode, "Videos" | "Playlist") && !rows.is_empty() {
-            let ids = rows
-                .iter()
-                .filter_map(|r| r["id"].as_str())
-                .collect::<Vec<_>>()
-                .join(",");
-            if let Ok(d) = self
-                .list("videos", &[("part", "contentDetails"), ("id", &ids)], limit)
-                .await
-            {
-                for video in d["items"].as_array().into_iter().flatten() {
-                    if let Some(row) = rows.iter_mut().find(|r| r["id"] == video["id"]) {
-                        row["duration"] = video["contentDetails"]["duration"].clone()
-                    }
-                }
+        Ok(json!({"items":rows,"next":v["nextPageToken"]}))
+    }
+    pub async fn durations(&self, ids: Vec<String>, limit: u32) -> Result<Value> {
+        if ids.is_empty() || ids.len() > 20 || ids.iter().any(|id| id.len() != 11 || !valid(id)) {
+            return Err("Invalid video list".into());
+        }
+        let ids = ids.join(",");
+        let data = self
+            .list(
+                "videos",
+                &[
+                    ("part", "contentDetails"),
+                    ("id", ids.as_str()),
+                    ("fields", "items(id,contentDetails/duration)"),
+                ],
+                limit,
+            )
+            .await?;
+        let mut times = json!({});
+        for item in data["items"].as_array().into_iter().flatten() {
+            if let Some(id) = item["id"].as_str() {
+                times[id] = item["contentDetails"]["duration"].clone();
             }
         }
-        Ok(json!({"items":rows,"next":v["nextPageToken"]}))
+        Ok(times)
     }
     pub async fn art(&self, path: String, limit: u32) -> Result<String> {
         use base64::Engine;

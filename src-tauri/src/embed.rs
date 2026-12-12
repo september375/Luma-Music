@@ -3,7 +3,11 @@
 // No media, credentials, IPC bridge, or library data pass through this port.
 #[tauri::command]
 pub fn player_shell(id: String) -> Result<String, String> {
-    if id.len() != 11 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+    if id.len() != 11
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
         return Err("Invalid video ID".into());
     }
     let url = format!("https://www.youtube.com/embed/{id}?autoplay=1&playsinline=1&controls=1");
@@ -15,8 +19,12 @@ pub fn player_shell(id: String) -> Result<String, String> {
         use std::net::TcpListener;
         use std::time::{Duration, Instant};
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|_| "Local player unavailable")?;
-        let addr = listener.local_addr().map_err(|_| "Local player unavailable")?;
-        listener.set_nonblocking(true).map_err(|_| "Local player unavailable")?;
+        let addr = listener
+            .local_addr()
+            .map_err(|_| "Local player unavailable")?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|_| "Local player unavailable")?;
         let path = format!("/player/{id}");
         let location = format!("http://{addr}{path}");
         std::thread::Builder::new().spawn(move || {

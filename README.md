@@ -8,6 +8,19 @@ A local music player with YouTube discovery. The native shell uses Tauri 2. Rust
 
 [Mobile first launch](docs/mobile.png) · Both are actual UI captures using a browser test harness without native APIs. The home wave is drawn locally. No music catalog or test audio is shipped.
 
+## Updating an existing Luma repository
+
+Extract the ZIP and merge its contents into the project root. Keep the existing app identifier and signing key to preserve local app data. The Android workflow must be at .github/workflows/android.yml. Check that GitHub shows the new Configure Android SDK and NDK step. Launch a fresh run on the updated branch. Re-running an old failed job uses its original workflow revision.
+
+The updated workflow uses the SDK manager provided by the GitHub Ubuntu 24.04 runner. It skips installed packages, avoids the obsolete tools package and verifies the APK signature and native ABI. The Tauri CLI from package-lock.json generated compileSdk 37 and targetSdk 37. The release checkbox requires your signing secrets. Leave it unchecked for test builds.
+
+## Search and glass updates
+
+- Local titles, artists and albums match in any word order. Search handles Latin accents, common typos and transpositions in longer words. Playlist names and playlist contents are searchable. Library mode never submits a YouTube query. The last six successful online queries are available in the current session and can be cleared on the blank search screen.
+- YouTube search keeps API relevance order and requests embeddable music videos. Durations arrive separately. Results are deduplicated by ID. A small memory cache complements SQLite. Deferred rendering combines rapid input, and image loads run in small batches.
+- Glass mode uses the OS WebView backdrop filter where available, plus a simulated reflective rim, highlights and a four-by-four colour field from the current local cover. It does not use proprietary Apple components. Performance mode skips the live filter and colour field. Dark and Light remain available in Settings.
+- Playback position checkpoints use a small WebView local storage entry. Cover and track data retain the existing format.
+
 ## Build on GitHub
 
 1. Extract the archive. Commit the contents of Luma-Music at the repository root. Include the hidden .github/workflows directory and both lockfiles. Uploading the ZIP alone will not register workflows.
@@ -58,7 +71,7 @@ install -Dm644 luma.desktop ~/.local/share/applications/luma-music.desktop
 
 ### Android
 
-Use Java 17, Python 3, Android Studio command-line tools, Android SDK platform 36, build tools 36.0.0 and NDK 27.2.12479018. Set JAVA_HOME, ANDROID_HOME and NDK_HOME to the installations. Install any additional SDK platform requested by the generated Gradle project. Minimum SDK is 26 and a current Android System WebView is needed.
+Use Java 21, Python 3, Android Studio command-line tools, Android SDK platform 37, build tools 37.0.0 and NDK 27.2.12479018. Set JAVA_HOME, ANDROID_HOME and NDK_HOME to the installations. Install any additional SDK platform requested by the generated Gradle project. Minimum SDK is 26 and a current Android System WebView is needed.
 
 ```bash
 npm ci
@@ -85,15 +98,18 @@ Copy each APK from src-tauri/gen/android/app/build/outputs/apk before building t
 
 Discover requests the regional mostPopular music chart. Default country is IN. Search uses the music video category, public channels or playlists. Channels can include non-artists. A channel opens its public playlists and a link to YouTube. Selecting a video pauses local audio and opens the official embedded YouTube player in Luma. Press Play if autoplay is blocked. Close the player to stop it. Open in YouTube is an explicit fallback for restrictions or error 153. Linux uses a one-request loopback page to give WebKit an HTTP referrer. The app does not download streams, strip ads, bypass restrictions or control external playback.
 
-There is no unofficial YouTube Music client. Unofficial interfaces can change and may impose additional terms. This project has no private account access, personalized recommendations, guaranteed album catalog, synchronized YouTube history or audio-only YouTube playback. Search text goes to Google after a 550 ms pause. Search consumes quota. The client caches successful metadata for 30 minutes and images for seven days, with a configurable combined payload budget. Expired entries are excluded and pruned on writes. The physical SQLite file may remain larger until cache clearing. Online status reflects the OS network hint. Retry temporary errors later. For a quota error wait for reset. For denied access verify the service, key restriction and rebuild after changing a secret.
+There is no unofficial YouTube Music client. Unofficial interfaces can change and may impose additional terms. This project has no private account access, personalized recommendations, guaranteed album catalog, synchronized YouTube history or audio-only YouTube playback. On the Videos, Artists and Playlists tabs search text goes to Google after a 400 ms pause or when you press Enter. Single-character queries require Enter while typing. Select Library before typing to search only this device. Search consumes quota. The client caches successful metadata for 30 minutes and images for seven days, with a configurable combined payload budget. Expired entries are excluded and pruned on writes. The physical SQLite file may remain larger until cache clearing. Online status reflects the OS network hint. Retry temporary errors later. For a quota error wait for reset. For denied access verify the service, key restriction and rebuild after changing a secret.
 
 Review [search.list](https://developers.google.com/youtube/v3/docs/search/list), [videos.list](https://developers.google.com/youtube/v3/docs/videos/list), [YouTube terms](https://www.youtube.com/t/terms), [Google privacy policy](https://policies.google.com/privacy) and [developer policies](https://developers.google.com/youtube/terms/developer-policies) before public distribution. No compliance review has been completed.
 
 ## Verification and gaps
 
-- Ran npm test, including the UI bundle and three model tests. Checked Cargo dependency resolution, rustfmt syntax, Tauri config schema and YAML parsing. Rust tests in src-tauri/src are supplied for CI.
+- All workflows passed actionlint. Ran python tests/android_setup.py with PyYAML and simulated SDK package lists. Tauri Android project generation and android/prepare.py ran using a temporary NDK version fixture. This checks the template and manifest only. No Android toolchain compilation or real SDK installation was performed.
+- Ran tests/search_ui.py and tests/embed.py with a simulated Tauri bridge and simulated network data. These check stale responses, failure recovery, pagination, cache reuse, offline-only search and embedded-player behaviour. Use Python Playwright with Chromium installed and run each script after npm run ui.
+
+- Ran npm test, including the UI bundle and eight model and search tests. Checked Cargo dependency resolution, rustfmt syntax, Tauri config schema and YAML parsing. Rust tests in src-tauri/src are supplied for CI.
 - Ran tests/smoke.py with GPU acceleration disabled in headless Chromium at 1190×780 and 390×844. It generates a temporary tone, checks playback progress, playlist persistence, a 640 px saved cover, Light theme after reload, offline playback and the discovery error screen. This harness substitutes browser storage and file input for native IPC. To repeat, install Python Playwright and ffmpeg, run python -m playwright install chromium, npm run ui and python tests/smoke.py.
-- One browser navigation reached DOMContentLoaded in 74.4 ms on the test host. This is not native startup time. For a hardware benchmark record five cold launches, idle CPU and working set after 60 seconds, playback CPU and peak memory with identical files in both performance modes. No target-machine CPU, RAM or frame-rate figures have been measured.
+- The local benchmark took a median 72.1 ms in the previous player build and 27.0 ms here. This measures a burst of 11 input events through first layout in Chromium with the GPU disabled using 2,500 synthetic track records at 1280×1024. Each run used one warm-up and seven measurements. This excludes network latency. Reproduce with python tests/benchmark.py /path/to/previous/dist dist after npm run ui. For a hardware benchmark record five cold launches, idle CPU and working set after 60 seconds, playback CPU and peak memory with identical files in both performance modes. No target-machine CPU, RAM or frame-rate figures have been measured.
 - Unverified items include native compilation, Actions, APK signing and installation, live key/invalid-key/quota handling, Rust IPC and SQLite, Symphonia, native dialogs, Media Session integration, Android back events, crossfade quality, EQ, LRC timing, OS renderer fallback and older drivers.
 - There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline YouTube playback or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
 

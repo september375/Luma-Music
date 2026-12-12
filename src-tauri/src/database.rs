@@ -30,7 +30,10 @@ CREATE TABLE IF NOT EXISTS cache(k TEXT PRIMARY KEY,v BLOB NOT NULL,expires INTE
                 |r| r.get(0),
             )
             .ok()?;
-        let _ = db.execute("UPDATE cache SET used=? WHERE k=?", params![now(), k]);
+        let _ = db.execute(
+            "UPDATE cache SET used=? WHERE k=? AND used<?",
+            params![now(), k, now() - 120],
+        );
         Some(value)
     }
     pub fn put(&self, k: &str, v: &[u8], ttl: i64, limit: u32) {
@@ -39,7 +42,20 @@ CREATE TABLE IF NOT EXISTS cache(k TEXT PRIMARY KEY,v BLOB NOT NULL,expires INTE
                 "INSERT OR REPLACE INTO cache VALUES(?,?,?,?)",
                 params![k, v, now() + ttl, now()],
             );
-            let _=db.execute("DELETE FROM cache WHERE expires<=? OR k IN (SELECT k FROM (SELECT k,sum(length(v)) OVER(ORDER BY used DESC,rowid DESC) n FROM cache) WHERE n>?)",params![now(),limit.clamp(8,512)*1048576]);
+            let budget = i64::from(limit.clamp(8, 512)) * 1048576;
+            let _ = db.execute("DELETE FROM cache WHERE expires<=?", [now()]);
+            // SQLite can count BLOB lengths without reading each image.
+            let total = db.query_row("SELECT coalesce(sum(length(v)),0) FROM cache", [], |r| {
+                r.get::<_, i64>(0)
+            });
+            if total.is_ok_and(|n| n > budget) {
+                let _ = db.execute(
+                    "DELETE FROM cache WHERE k IN (SELECT k FROM
+                    (SELECT k,sum(length(v)) OVER(ORDER BY used DESC,rowid DESC) n FROM cache)
+                    WHERE n>?)",
+                    [budget * 95 / 100],
+                );
+            }
         }
     }
     pub fn clear(&self) -> Result<()> {

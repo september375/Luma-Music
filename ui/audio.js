@@ -1,6 +1,7 @@
 import { media, call, native } from "./platform.js";
 export class Player {
-  constructor(state, update, tick, error) {
+  constructor(state, update, tick, error, lookup) {
+    this.lookup = lookup;
     this.s = state;
     this.update = update;
     this.tick = tick;
@@ -21,7 +22,7 @@ export class Player {
         } catch {}
   }
   get current() {
-    return this.s.tracks.find((t) => t.id === this.s.id);
+    return this.lookup(this.s.id);
   }
   get playing() {
     return this.a && !this.a.paused;

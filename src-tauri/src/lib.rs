@@ -1,7 +1,7 @@
-mod embed;
 mod api;
 mod audio;
 mod database;
+mod embed;
 use api::Service;
 use database::{Db, Result};
 use std::time::Duration;
@@ -17,6 +17,18 @@ async fn library(service: State<'_, Service>, data: Option<String>) -> Result<St
 #[tauri::command]
 async fn clear(service: State<'_, Service>) -> Result<()> {
     service.db.clear()
+}
+#[tauri::command]
+async fn durations(
+    service: State<'_, Service>,
+    ids: Vec<String>,
+    limit: u32,
+) -> Result<serde_json::Value> {
+    let mut rx = service.changes.subscribe();
+    tokio::select! {
+        _=rx.changed()=>Err("Cancelled".into()),
+        r=service.durations(ids,limit)=>r
+    }
 }
 #[tauri::command]
 async fn art(service: State<'_, Service>, path: String, limit: u32) -> Result<String> {
@@ -66,6 +78,7 @@ pub fn run() {
             clear,
             art,
             cancel,
+            durations,
             browse
         ])
         .run(tauri::generate_context!())
