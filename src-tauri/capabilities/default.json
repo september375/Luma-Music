@@ -1,0 +1,19 @@
+{
+  "identifier": "main-window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-min-size",
+    "core:window:allow-set-size",
+    "core:app:allow-exit",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "fs:allow-read-file",
+    "fs:allow-write-file",
+    "fs:allow-stat",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://www.youtube.com/*" }]
+    }
+  ]
+}

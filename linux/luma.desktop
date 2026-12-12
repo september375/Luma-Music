@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Luma Music
+Exec=luma-music
+Icon=luma-music
+Categories=AudioVideo;Audio;Player;
+Terminal=false

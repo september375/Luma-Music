@@ -1,0 +1,221 @@
+import { media, call, native } from "./platform.js";
+export class Player {
+  constructor(state, update, tick, error) {
+    this.s = state;
+    this.update = update;
+    this.tick = tick;
+    this.error = error;
+    this.token = 0;
+    const m = navigator.mediaSession;
+    if (m)
+      for (const [k, fn] of Object.entries({
+        play: () => this.toggle(true),
+        pause: () => this.pause(),
+        previoustrack: () => this.step(-1),
+        nexttrack: () => this.step(1),
+        stop: () => this.stop(),
+        seekto: (e) => this.seek(e.seekTime),
+      }))
+        try {
+          m.setActionHandler(k, fn);
+        } catch {}
+  }
+  get current() {
+    return this.s.tracks.find((t) => t.id === this.s.id);
+  }
+  get playing() {
+    return this.a && !this.a.paused;
+  }
+  get time() {
+    return this.a?.currentTime || this.s.time || 0;
+  }
+  init() {
+    if (this.ctx || !window.AudioContext) return;
+    const ctx = (this.ctx = new AudioContext());
+    this.out = ctx.createGain();
+    let prev = this.out;
+    this.filters = [90, 350, 1000, 4000, 12000].map((hz, i) => {
+      const f = ctx.createBiquadFilter();
+      f.type = i === 0 ? "lowshelf" : i === 4 ? "highshelf" : "peaking";
+      f.frequency.value = hz;
+      prev.connect(f);
+      prev = f;
+      return f;
+    });
+    prev.connect(ctx.destination);
+    this.apply();
+  }
+  apply() {
+    if (this.out) {
+      this.out.gain.value = this.s.volume;
+      this.filters.forEach((f, i) => (f.gain.value = this.s.pref.eq[i]));
+    } else if (this.a) this.a.volume = this.s.volume;
+  }
+  pause() {
+    this.a?.pause();
+    this.release(this.old);
+    this.old = null;
+    this.update();
+  }
+  stop() {
+    this.token++;
+    this.pause();
+    this.seek(0);
+    this.update();
+  }
+  seek(v) {
+    this.s.time = v;
+    if (this.a && Number.isFinite(v)) this.a.currentTime = v;
+    this.tick();
+  }
+  release(a) {
+    if (a) {
+      a.pause();
+      a.g?.disconnect();
+      a.node?.disconnect();
+      URL.revokeObjectURL(a.src);
+      a.removeAttribute("src");
+      a.load();
+    }
+  }
+  async toggle(force = false) {
+    if (this.playing && !force) return this.pause();
+    if (!this.a)
+      return this.play(
+        this.s.id || this.s.queue[0] || this.s.tracks[0]?.id,
+        this.s.time,
+      );
+    try {
+      await this.ctx?.resume();
+      await this.a.play();
+      this.update();
+    } catch {
+      this.error("Playback unavailable. Check your audio device or format.");
+    }
+  }
+  next(dir, automatic = false) {
+    const { queue, id, repeat, random } = this.s;
+    if (automatic && repeat === 2) return id;
+    let i = queue.indexOf(id);
+    if (random && queue.length > 1 && dir > 0)
+      return queue[
+        (i + 1 + Math.floor(Math.random() * (queue.length - 1))) % queue.length
+      ];
+    if (automatic && i === queue.length - 1 && !repeat) return;
+    return queue[(i + dir + queue.length) % queue.length];
+  }
+  step(dir, auto = false, fade = 0) {
+    if (dir < 0 && this.time > 4) return this.seek(0);
+    const id = this.next(dir, auto);
+    if (id) this.play(id, 0, fade);
+    else this.stop();
+  }
+  async play(id, time = 0, fade = 0) {
+    if (!id) return this.error("Import a song to start listening.");
+    const token = ++this.token,
+      s = this.s;
+    this.pending = true;
+    let a;
+    try {
+      this.init();
+      await this.ctx?.resume();
+      const blob = await media(id);
+      if (token !== this.token) return;
+      if (!blob) throw Error("File missing. Import the track again.");
+      a = new Audio(URL.createObjectURL(blob));
+      if (this.ctx) {
+        a.node = this.ctx.createMediaElementSource(a);
+        a.g = this.ctx.createGain();
+        a.node.connect(a.g);
+        a.g.connect(this.out);
+        if (fade) a.g.gain.value = 0;
+      } else a.volume = s.volume;
+      if (time) a.currentTime = time;
+      try {
+        await a.play();
+      } catch (e) {
+        if (!native || blob.size > 33554432 || e.name !== "NotSupportedError")
+          throw e;
+        const wav = await call(
+          "decode_audio",
+          new Uint8Array(await blob.arrayBuffer()),
+        );
+        if (token !== this.token) {
+          this.release(a);
+          return;
+        }
+        URL.revokeObjectURL(a.src);
+        a.src = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+        if (time) a.currentTime = time;
+        await a.play();
+      }
+      if (token !== this.token) {
+        this.release(a);
+        return;
+      }
+      this.release(this.old);
+      this.old = null;
+      if (fade && this.a?.g && a.g) {
+        const old = (this.old = this.a),
+          t = this.ctx.currentTime;
+        old.g.gain.cancelScheduledValues(t);
+        old.g.gain.setValueAtTime(old.g.gain.value, t);
+        old.g.gain.linearRampToValueAtTime(0, t + fade);
+        a.g.gain.setValueAtTime(0, t);
+        a.g.gain.linearRampToValueAtTime(1, t + fade);
+        setTimeout(() => {
+          if (this.old === old) {
+            this.release(old);
+            this.old = null;
+          }
+        }, fade * 1000);
+      } else this.release(this.a);
+      this.a = a;
+      s.id = id;
+      s.time = time;
+      if (!s.queue.includes(id)) s.queue.push(id);
+      s.recent = [id, ...s.recent.filter((x) => x !== id)].slice(0, 100);
+      const track = this.current;
+      if (Number.isFinite(a.duration)) track.duration = a.duration;
+      if (navigator.mediaSession && window.MediaMetadata)
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+        });
+      a.ontimeupdate = () => {
+        if (a !== this.a) return;
+        s.time = a.currentTime;
+        this.tick();
+        const left = a.duration - a.currentTime,
+          f = s.pref.fade;
+        if (
+          this.ctx &&
+          f &&
+          !this.pending &&
+          !a.paused &&
+          a.duration > 2 * f &&
+          left > 0 &&
+          left <= f &&
+          this.next(1, true)
+        )
+          this.step(1, true, left);
+      };
+      a.onended = () => {
+        if (a === this.a && !this.pending) this.step(1, true);
+      };
+      a.onerror = () => {
+        if (a === this.a) this.error("Audio decoding failed.");
+      };
+      this.update();
+    } catch (e) {
+      if (a && a !== this.a) this.release(a);
+      if (token === this.token) {
+        this.error(e.message || "Cannot play this format");
+        if (fade) s.pref.fade = 0;
+      }
+    } finally {
+      if (token === this.token) this.pending = false;
+    }
+  }
+}

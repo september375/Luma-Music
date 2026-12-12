@@ -1,0 +1,25 @@
+{
+  "name": "luma-music",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "npm run ui && node --test tests/*.test.js",
+    "ui": "node build.mjs",
+    "tauri": "tauri"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.91.0",
+    "music-metadata": "^11.16.1",
+    "prettier": "^3.10.2"
+  }
+}
