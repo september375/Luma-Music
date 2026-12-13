@@ -61,13 +61,18 @@ jobs:
       - run: npm test
       - run: npm run tauri -- android init --ci --skip-targets-install
       - run: python android/prepare.py
+      - name: Install Clang for Android bindings
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev clang
       - name: Build APK
         env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           RELEASE: ${{ inputs.release }}
           ABI: ${{ matrix.abi }}
         shell: bash
         run: |
+          sysroot="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          triple=aarch64-linux-android
+          if [[ "$ABI" == armv7 ]]; then triple=arm-linux-androideabi; fi
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$sysroot -isystem $sysroot/usr/include/$triple -D__ANDROID_API__=26"
           flags=()
           if [[ "$RELEASE" != true ]]; then
             flags+=(--debug)
