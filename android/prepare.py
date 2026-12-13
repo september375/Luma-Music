@@ -58,7 +58,24 @@ if pin not in plugin_source:
     if plugin_source.count(anchor) != 1:
         raise RuntimeError("Unexpected Tauri buildSrc Android dependency")
     plugin_source = plugin_source.replace(anchor, pin + "\n    " + anchor, 1)
-    plugin_build.write_text(plugin_source)
+def kotlin_mirror(script):
+    # The two ABI jobs can hit Maven Central's shared runner rate limit.
+    # Restrict the mirror to Kotlin and retain Central for missing artifacts.
+    url = "https://maven-central.storage-download.googleapis.com/maven2/"
+    if url in script:
+        return script
+    def insert(match):
+        indent = match.group(1)
+        return (indent + 'maven("' + url + '") {\n'
+                + indent + '    content { includeGroup("org.jetbrains.kotlin") }\n'
+                + indent + '}\n' + match.group(0))
+    result, count = re.subn(r'(?m)^([ \t]*)mavenCentral\(\)', insert, script)
+    if not count:
+        raise RuntimeError("Missing Maven Central repository in Android template")
+    return result
+
+plugin_build.write_text(kotlin_mirror(plugin_source))
+root_source = kotlin_mirror(root_source)
 print("Android project and buildSrc runtime configured for", kgp)
 if 'https://jitpack.io' not in root_source:
     anchor = 'allprojects {\n    repositories {'
