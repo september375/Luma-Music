@@ -1,3 +1,4 @@
+import { AndroidAudio } from "./android-audio.js";
 import { matchSong } from "./collections.js";
 import {
   isMusicId,
@@ -83,6 +84,7 @@ export class Player {
     this.tick();
   }
   release(a) {
+    if (a instanceof AndroidAudio) return a.dispose();
     if (a) {
       a.transfer?.abort();
       a.pause();
@@ -127,6 +129,33 @@ export class Player {
     else this.stop();
   }
   async startStream(id, time, token) {
+    if (window.LumaAudio && /^yt_[\w-]{11}$/.test(id)) {
+      // Android owns a single ExoPlayer. Stop the old session before taking
+      // the message channel. Late events are scoped to their request ID.
+      if (this.a instanceof AndroidAudio) {
+        this.release(this.a);
+        this.a = null;
+      }
+      const audio = (this.loading = new AndroidAudio(
+        window.LumaAudio,
+        id,
+        time,
+        this.s.volume,
+        () => {
+          if (this.a === audio) this.update();
+        },
+      ));
+      try {
+        await audio.ready;
+        return audio;
+      } catch (error) {
+        this.release(audio);
+        this.loading = this.loading === audio ? null : this.loading;
+        if (token !== this.token) return;
+        if (!error.message.includes("native audio library is unavailable"))
+          throw error;
+      }
+    }
     let last;
     const sources = await streamSources(id);
     const attempts = [
@@ -341,7 +370,8 @@ export class Player {
           this.release(a);
           this.update();
           this.error(
-            "Stream interrupted. Press Play to get a fresh audio link.",
+            a.detail ||
+              "Stream interrupted. Press Play to get a fresh audio link.",
           );
         } else this.error("Audio decoding failed.");
       };

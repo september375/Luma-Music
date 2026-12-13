@@ -35,3 +35,52 @@ source = gradle.read_text()
 if "com.google.android.gms:play-services-auth:" not in source:
     assert "dependencies {" in source
     gradle.write_text(source.replace("dependencies {", 'dependencies {\n    implementation("com.google.android.gms:play-services-auth:21.3.0")', 1))
+
+# Android streaming uses Media3 and InnerTubeX. Keep generated files reproducible.
+import re
+app = base.parents[1]
+build = app.parent / "build.gradle.kts"
+root_source = build.read_text()
+root_source = re.sub(r'org.jetbrains.kotlin:kotlin-gradle-plugin:[0-9.]+',
+                     'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.10', root_source)
+if 'https://jitpack.io' not in root_source:
+    anchor = 'allprojects {\n    repositories {'
+    if anchor not in root_source:
+        raise RuntimeError("Cannot find Android dependency repositories")
+    root_source = root_source.replace(anchor, anchor + '''
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.MetrolistGroup.innertubex") }
+        }''', 1)
+build.write_text(root_source)
+source = gradle.read_text()
+source = source.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
+source = source.replace("JvmTarget.JVM_1_8", "JvmTarget.JVM_17")
+if 'innertubex-android:' not in source:
+    source = source.replace("dependencies {", '''dependencies {
+    implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
+    implementation("io.ktor:ktor-client-okhttp:3.5.2")
+    implementation("io.ktor:ktor-client-content-negotiation:3.5.2")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("androidx.media3:media3-exoplayer:1.11.0")
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.0")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("org.jspecify:jspecify:1.0.0")''', 1)
+    source = source.replace("android {", '''android {
+    packaging.resources.excludes.addAll(listOf("META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties", "META-INF/versions/9/OSGI-INF/MANIFEST.MF"))''', 1)
+gradle.write_text(source)
+for filename in ("AndroidMusic.kt", "MusicResolver.kt"):
+    shutil.copyfile(Path(__file__).with_name(filename), activity.with_name(filename))
+source = activity.read_text()
+if "private val audioEngine" not in source:
+    source = source.replace(marker, marker + """
+  private val audioEngine = AndroidMusic(this)
+  override fun onDestroy() {
+    audioEngine.destroy()
+    super.onDestroy()
+  }
+""", 1).replace("playlistAccess.attach(webView)", "playlistAccess.attach(webView)\n    audioEngine.attach(webView)", 1)
+    if "audioEngine.attach(webView)" not in source:
+        raise RuntimeError("Missing Android audio attachment")
+    activity.write_text(source)

@@ -1,6 +1,6 @@
 # Luma Music
 
-Luma plays public YouTube Music tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. RustyPipe handles anonymous InnerTube requests in Rust. The WebView plays an audio-only format when available.
+Luma plays public YouTube Music tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. RustyPipe handles search. On Android, InnerTubeX resolves audio tracks and Media3 ExoPlayer plays them inside Luma. Desktop uses the Rust and WebView path.
 
 **Source release for testing.** Desktop and Android builds have not been compiled or run by the author of this package. Review the verification section before distributing.
 
@@ -82,7 +82,7 @@ npm run tauri -- android build --ci --apk --debug --target aarch64
 npm run tauri -- android build --ci --apk --debug --target armv7
 ```
 
-Copy each APK from src-tauri/gen/android/app/build/outputs/apk before building the next architecture. Tauri generates Kotlin, Gradle and AndroidManifest.xml. The preparation script updates the manifest and launcher icons. No broad storage permission is requested. Native pickers grant access to user-selected files. Scoped content URIs and names depend on the document provider. For an unsigned release omit --debug, then follow the signing step in .github/workflows/android.yml.
+Copy each APK from src-tauri/gen/android/app/build/outputs/apk before building the next architecture. Tauri generates Kotlin, Gradle and AndroidManifest.xml. The preparation script updates the manifest and launcher icons, registers the native audio and playlist bridges, and adds the Android playback dependencies. It uses Kotlin 2.4.10, JVM target 17 and a JitPack repository limited to the InnerTubeX group. Run it after generating the Android project. No broad storage permission is requested. Native pickers grant access to user-selected files. Scoped content URIs and names depend on the document provider. For an unsigned release omit --debug, then follow the signing step in .github/workflows/android.yml.
 
 ## Listening and managing music
 
@@ -98,6 +98,14 @@ Copy each APK from src-tauri/gen/android/app/build/outputs/apk before building t
 Discover mixes up to three recent search terms or recently played artists. Refresh rotates the mix. Tap a chip to focus on one term. Clearing search history leaves listening history intact. Online search sends terms to YouTube Music after a 400 ms pause or on Enter. Discover can repeat these queries. Choose Library before typing for local-only search.
 
 If a local track matches the title and artist, Luma plays that file first. For untagged files, open the song’s three-dot menu → Use local audio file. This imports the file and remembers the association. Unlink audio file removes the explicit association. Matching by metadata still applies.
+
+### Android playback
+
+On Android, the app sends a song ID to a native player. InnerTubeX v0.7.0 resolves guest audio without video, HLS or SABR. Media3 ExoPlayer 1.11.0 uses OkHttp and the resolver’s media headers. Files with known length are read in ranges of up to 1 MiB. A decoder error triggers one AAC retry. Playback is tied to the activity. Luma does not use playlist sign-in for streaming, read YouTube account cookies, or implement a separate token service. The provider may refuse tracks that need further authorization.
+
+If the Android WebView lacks WebMessageListener support, Luma uses the desktop path. The library and both visual themes work the same way in either case. The existing Android workflow runs the preparation script. Rebuild the APK to pick up the Kotlin changes.
+
+### Desktop and WebView fallback
 
 For online playback, Rust keeps the client profile used to resolve the song when requesting audio. Supported WebViews play as 512 KiB ranges arrive. Other WebViews buffer the compressed song before playback. The native path accepts up to 12 MiB per format and prefers lower bitrates when needed to fit. Larger streams use the direct player. If a format is unavailable, Luma can try a second compatible format. The player stops on authentication or rate-limit errors. Audio links are short-lived and are never stored in the library.
 
@@ -123,7 +131,7 @@ Open Playlists → Import playlists or use Settings.
 
 ## Verification
 
-Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/innertube.py, tests/progressive.py, tests/playback_recovery.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
+Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/android_music.py, tests/innertube.py, tests/progressive.py, tests/playback_recovery.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
 Test the APK on a physical device before distributing it. Public tracks can change or become unavailable. Audio output and media controls depend on WebView support.
 - There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline streaming or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
 
@@ -133,4 +141,4 @@ MIT for Luma code. Dependencies retain their own licenses, including Lucide (see
 
 ## InnerTube dependency
 
-Luma source retains its MIT notice. RustyPipe 0.11.4 is GPL-3.0. Distribute the combined build under GPLv3 with the corresponding source and license notices. See docs/RustyPipe-GPL-3.txt.
+Luma source retains its MIT notice. RustyPipe 0.11.4 and [InnerTubeX v0.7.0](https://github.com/MetrolistGroup/innertubex/tree/v0.7.0) are GPL-3.0. Android also uses AndroidX Media3, Ktor and OkHttp. Distribute the combined build under GPLv3 with the corresponding source and license notices. See docs/RustyPipe-GPL-3.txt.

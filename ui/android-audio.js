@@ -1,0 +1,97 @@
+// The channel is installed only on the app's own top-level Android WebView.
+let sequence = 0;
+export class AndroidAudio {
+  constructor(bridge, id, time, volume, stateChanged) {
+    this.bridge = bridge;
+    this.request = String(++sequence);
+    this.paused = true;
+    this.duration = NaN;
+    this.position = time;
+    this.stateChanged = stateChanged;
+    this.handle = ({ data }) => {
+      let msg;
+      try {
+        msg = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (msg.request !== this.request || this.closed) return;
+      if (Number.isFinite(msg.time)) this.position = msg.time;
+      if (msg.duration > 0) this.duration = msg.duration;
+      switch (msg.event) {
+        case "playing":
+          this.paused = false;
+          this.finish();
+          this.stateChanged();
+          break;
+        case "paused":
+          this.paused = true;
+          this.stateChanged();
+          break;
+        case "ended":
+          this.paused = true;
+          this.onended?.();
+          break;
+        case "error":
+          this.paused = true;
+          this.detail = msg.detail || "Android could not play the song.";
+          if (this.waiting) this.finish(Error(this.detail));
+          else this.onerror?.();
+          break;
+        case "time":
+          this.ontimeupdate?.();
+      }
+    };
+    bridge.onmessage = this.handle;
+    this.ready = new Promise((resolve, reject) => {
+      this.waiting = { resolve, reject };
+      this.timer = setTimeout(
+        () => this.finish(Error("Android audio timed out.")),
+        60000,
+      );
+      this.send("load", { id: id.slice(3), time, volume });
+    });
+  }
+
+  finish(error) {
+    clearTimeout(this.timer);
+    if (error) this.waiting?.reject(error);
+    else this.waiting?.resolve();
+    this.waiting = null;
+  }
+
+  send(op, args = {}) {
+    if (!this.closed)
+      this.bridge.postMessage(
+        JSON.stringify({ request: this.request, op, ...args }),
+      );
+  }
+  set volume(volume) {
+    this.send("volume", { volume });
+  }
+  get currentTime() {
+    return this.position;
+  }
+  set currentTime(time) {
+    this.position = time;
+    this.send("seek", { time });
+  }
+  pause() {
+    this.paused = true;
+    this.send("pause");
+  }
+  async play() {
+    this.paused = false;
+    this.send("play");
+  }
+  dispose() {
+    if (this.closed) return;
+    this.finish(Error("Playback cancelled."));
+    try {
+      this.send("release");
+    } finally {
+      this.closed = true;
+      if (this.bridge.onmessage === this.handle) this.bridge.onmessage = null;
+    }
+  }
+}
