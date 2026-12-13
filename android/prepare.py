@@ -41,8 +41,25 @@ import re
 app = base.parents[1]
 build = app.parent / "build.gradle.kts"
 root_source = build.read_text()
-root_source = re.sub(r'org.jetbrains.kotlin:kotlin-gradle-plugin:[0-9.]+',
-                     'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.10', root_source)
+# Tauri's buildSrc also loads AGP, which brings its own Kotlin plugin into
+# the parent classloader. A root classpath override alone cannot replace it.
+kgp = "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.10"
+root_source, count = re.subn(r'org.jetbrains.kotlin:kotlin-gradle-plugin:[0-9.]+',
+                             kgp, root_source)
+if not count:
+    raise RuntimeError("Missing Tauri Kotlin plugin declaration")
+plugin_build = app.parent / "buildSrc" / "build.gradle.kts"
+plugin_source = plugin_build.read_text()
+# Only change the exported runtime. Gradle compiles the Rust plugin using
+# its own embedded kotlin-dsl compiler.
+pin = f'runtimeOnly("{kgp}")'
+if pin not in plugin_source:
+    anchor = 'implementation("com.android.tools.build:gradle:'
+    if plugin_source.count(anchor) != 1:
+        raise RuntimeError("Unexpected Tauri buildSrc Android dependency")
+    plugin_source = plugin_source.replace(anchor, pin + "\n    " + anchor, 1)
+    plugin_build.write_text(plugin_source)
+print("Android project and buildSrc runtime configured for", kgp)
 if 'https://jitpack.io' not in root_source:
     anchor = 'allprojects {\n    repositories {'
     if anchor not in root_source:
