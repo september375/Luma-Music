@@ -9,13 +9,55 @@ use rustypipe::{
     param::Country,
 };
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+const PART: u64 = 512 * 1024;
+#[derive(Clone)]
+struct Source {
+    ticket: u64,
+    url: String,
+    size: u64,
+}
+#[derive(Default)]
+struct Tickets {
+    serial: u64,
+    entries: VecDeque<Source>,
+}
+impl Tickets {
+    fn issue(&mut self, url: String, size: u64) -> u64 {
+        self.serial += 1;
+        self.entries.push_back(Source {
+            ticket: self.serial,
+            url,
+            size,
+        });
+        while self.entries.len() > 32 {
+            self.entries.pop_front();
+        }
+        self.serial
+    }
+}
 
 type Result<T> = std::result::Result<T, String>;
 #[derive(Clone)]
-pub struct Music(pub RustyPipe);
+pub struct Music(pub RustyPipe, reqwest::Client, Arc<Mutex<Tickets>>);
 
 pub fn client() -> Result<Music> {
+    let http = reqwest::Client::builder()
+        .user_agent(concat!("LumaMusic/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(14))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() < 3 && audio_host(attempt.url().as_str()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .build()
+        .map_err(|_| "Could not start the audio connection.")?;
     RustyPipe::builder()
         .country(Country::In)
         .timeout(Duration::from_secs(25))
@@ -23,7 +65,7 @@ pub fn client() -> Result<Music> {
         .no_reporter()
         .no_botguard()
         .build()
-        .map(Music)
+        .map(|api| Music(api, http, Default::default()))
         .map_err(|_| "YouTube Music could not start.".to_string())
 }
 
@@ -128,10 +170,7 @@ impl Music {
                     return Ok(json!({"items":[],"next":""}));
                 }
                 Ok(page(
-                    api.music_search_tracks(q)
-                        .await
-                        .map_err(unavailable)?
-                        .items,
+                    api.music_search_tracks(q).await.map_err(unavailable)?.items,
                     song,
                 ))
             }
@@ -194,14 +233,111 @@ impl Music {
         if streams.is_empty() {
             return Err("No supported audio-only stream is available.".into());
         }
+        let mut cache = self.2.lock().map_err(|_| "Playback cache unavailable.")?;
         Ok(Value::Array(
             streams
                 .into_iter()
                 .take(8)
-                .map(|s| json!({"url":s.url,"mime":s.mime}))
+                .map(|s| {
+                    let ticket = cache.issue(s.url.clone(), s.size);
+                    json!({"url":s.url,"mime":s.mime,"size":s.size,"ticket":ticket,"part":PART})
+                })
                 .collect(),
         ))
     }
+
+    // Only use URLs resolved by this process. Never accept arbitrary URLs from JS.
+    pub async fn part(&self, ticket: u64, offset: u64) -> Result<Vec<u8>> {
+        let src = self
+            .2
+            .lock()
+            .map_err(|_| "Playback cache unavailable.")?
+            .entries
+            .iter()
+            .find(|s| s.ticket == ticket)
+            .cloned()
+            .ok_or("Audio link expired. Select the song again.")?;
+        let end = range_end(offset, src.size)?;
+        let mut response = self
+            .1
+            .get(src.url)
+            .header(reqwest::header::RANGE, format!("bytes={offset}-{end}"))
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    "Audio request timed out."
+                } else {
+                    "Could not connect to the audio server."
+                }
+            })?;
+        let status = response.status().as_u16();
+        validate_response(
+            status,
+            response
+                .headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok()),
+            response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            offset,
+            end,
+            src.size,
+        )?;
+        let count = (end - offset + 1) as usize;
+        let mut bytes = Vec::with_capacity(count);
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "Audio transfer interrupted.")?
+        {
+            if bytes.len() + chunk.len() > count {
+                return Err("Unexpected audio response length.".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if bytes.len() != count {
+            return Err("Incomplete audio response.".into());
+        }
+        Ok(bytes)
+    }
+}
+
+fn range_end(offset: u64, size: u64) -> Result<u64> {
+    if offset >= size || offset % PART != 0 || size > 12 * 1024 * 1024 {
+        return Err("Outside audio buffer limits.".into());
+    }
+    Ok((offset + PART).min(size) - 1)
+}
+
+fn validate_response(
+    status: u16,
+    range: Option<&str>,
+    mime: Option<&str>,
+    offset: u64,
+    end: u64,
+    size: u64,
+) -> Result<()> {
+    match status {
+        206 if range == Some(format!("bytes {offset}-{end}/{size}").as_str()) => {}
+        200 if offset == 0 && end + 1 == size => {}
+        200 | 206 => return Err("Audio server returned an invalid byte range.".into()),
+        401 | 403 => {
+            return Err(format!(
+                "Audio request denied (HTTP {status}). Playlist sign-in cannot unlock this stream."
+            ))
+        }
+        429 => return Err("YouTube is limiting playback requests (HTTP 429). Try later.".into()),
+        _ => return Err(format!("Audio server returned HTTP {status}.")),
+    }
+    if let Some(m) = mime {
+        if !m.starts_with("audio/") && !m.starts_with("application/octet-stream") {
+            return Err("The server returned non-audio data.".into());
+        }
+    }
+    Ok(())
 }
 
 fn audio_host(url: &str) -> bool {
@@ -218,6 +354,20 @@ fn audio_host(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn enforce_audio_boundaries() {
+        assert_eq!(range_end(0, PART + 1).unwrap(), PART - 1);
+        assert_eq!(range_end(PART, PART + 1).unwrap(), PART);
+        assert!(range_end(0, 0).is_err());
+        assert!(range_end(1, 10).is_err());
+        assert!(range_end(0, 13 * 1024 * 1024).is_err());
+        assert!(validate_response(206, Some("bytes 0-9/15"), Some("audio/mp4"), 0, 9, 15).is_ok());
+        assert!(validate_response(200, None, Some("text/html"), 0, 9, 10).is_err());
+        assert!(validate_response(206, Some("bytes 1-9/15"), None, 0, 9, 15).is_err());
+        assert!(validate_response(403, None, None, 0, 9, 15)
+            .unwrap_err()
+            .contains("403"));
+    }
     #[test]
     fn validate_provider_ids_and_hosts() {
         assert!(valid_id("H3Kzh6RrnMc"));

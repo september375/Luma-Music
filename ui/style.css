@@ -383,8 +383,7 @@ canvas,
 .shortcuts svg {
   color: var(--accent);
 }
-.art,
-.skeleton {
+.art {
   position: relative;
   display: grid;
   place-items: center;
@@ -630,8 +629,55 @@ output.show {
   text-align: left;
 }
 .skeleton {
+  display: grid;
+  grid-template-columns: 45px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  animation: pulse 1.2s alternate infinite;
+}
+.skeleton span {
+  display: grid;
+  place-items: center;
   background: var(--hover);
-  animation: pulse 1s alternate infinite;
+  color: var(--sub);
+  height: 45px;
+  border-radius: 10px;
+}
+.skeleton div::before,
+.skeleton div::after,
+.skeleton i {
+  content: "";
+  display: block;
+  background: var(--line);
+  border-radius: 8px;
+  height: 9px;
+}
+.skeleton div::before {
+  width: var(--length);
+}
+.skeleton div::after {
+  width: calc(var(--length) * 0.65);
+  margin-top: 8px;
+  height: 7px;
+}
+.row.buffering .art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(white, white) 32% center / 3px 13px no-repeat,
+    linear-gradient(white, white) center / 3px 23px no-repeat,
+    linear-gradient(white, white) 68% center / 3px 17px no-repeat,
+    #141418bf;
+  animation: pulse 0.7s alternate infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .row.buffering .art::after {
+    animation: none;
+  }
 }
 @keyframes pulse {
   to {
@@ -1323,4 +1369,94 @@ body.fast[data-theme="Glass"] :is(nav, footer, aside, dialog, .for-you) {
   .for-you p {
     font-size: 0.83rem;
   }
+}
+
+/* Studio is an opt-in, opaque record-sleeve theme. */
+body[data-theme="Studio"] {
+  --bg: #f6f2e9;
+  --ink: #1d2423;
+  --sub: #575c56;
+  --tint: 255, 253, 246;
+  --line: #232d2929;
+  --hover: #e8e3d8;
+  --accent: #a53519 !important;
+  color-scheme: light;
+}
+body[data-theme="Studio"]
+  :is(
+    aside,
+    footer,
+    nav,
+    dialog,
+    .panel,
+    .shortcuts button,
+    .for-you,
+    #search
+  ) {
+  background: #fffdf6;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+body[data-theme="Studio"]
+  :is(.art, .pill, .skeleton span, .links:before, .row) {
+  border-radius: 5px;
+  box-shadow: none;
+}
+body[data-theme="Studio"] :is(h1, .hero h2, .for-you h2, .brand strong) {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+body[data-theme="Studio"] :is(.hero, .for-you) {
+  color: #fff8eb;
+  background: #163a32;
+  border: 0;
+  border-radius: 9px;
+  box-shadow: none;
+  isolation: isolate;
+}
+body[data-theme="Studio"] .hero canvas {
+  display: none;
+}
+body[data-theme="Studio"] .hero:after {
+  inset: auto -9% -33% auto;
+  width: min(61%, 440px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #fcf3db 0 2%, #dc5c32 2% 30%, transparent 30.5%),
+    repeating-radial-gradient(circle, #111a19 0 4px, #273130 4px 5px);
+}
+body[data-theme="Studio"] :is(.hero, .for-you) :is(p, small) {
+  color: #efe9d9;
+}
+body[data-theme="Studio"] :is(.hero, .for-you) .pill:not(.white) {
+  background: #163a32;
+  border-color: #d2dfca;
+  color: #fffdf6;
+}
+body[data-theme="Studio"] :is(.primary, .round) {
+  color: #fffdf6;
+  background: var(--accent);
+}
+body[data-theme="Studio"] :is(.links, .shortcuts) svg {
+  color: #234f41;
+}
+body[data-theme="Studio"] .links:before {
+  border-left: 3px solid var(--accent);
+}
+body[data-theme="Studio"] .selected {
+  color: var(--accent);
+}
+body[data-theme="Studio"] .now > div > small {
+  color: var(--sub);
+}
+body[data-theme="Studio"] .row.playing {
+  background: #f1dfcf;
+}
+body[data-theme="Studio"] footer {
+  border-top: 3px solid #163a32;
 }

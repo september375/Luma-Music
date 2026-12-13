@@ -1,5 +1,5 @@
 import { matchSong } from "./collections.js";
-import { isMusicId, streamUrls } from "./innertube.js";
+import { isMusicId, streamSources, bufferedAudio } from "./innertube.js";
 import { media, call, native } from "./platform.js";
 export class Player {
   constructor(state, update, tick, error, lookup, buffering) {
@@ -31,7 +31,7 @@ export class Player {
     return this.a && !this.a.paused;
   }
   get time() {
-    return this.a?.currentTime || this.s.time || 0;
+    return this.a?.currentTime ?? this.s.time ?? 0;
   }
   init() {
     if (this.ctx || !window.AudioContext) return;
@@ -88,6 +88,7 @@ export class Player {
     }
   }
   async toggle(force = false) {
+    if (this.pending) return force ? undefined : this.pause();
     if (this.playing && !force) return this.pause();
     if (!this.a)
       return this.play(
@@ -121,9 +122,24 @@ export class Player {
   }
   async startStream(id, time, token) {
     let last;
-    const sources = await streamUrls(id);
-    for (const url of sources) {
+    const sources = await streamSources(id);
+    const fallback = sources.find(
+      (t) => t.ticket && t.size > 0 && t.size <= 12 * 1024 * 1024,
+    );
+    for (let index = 0; index < sources.length + (fallback ? 1 : 0); index++) {
       if (token !== this.token) return;
+      const url =
+        index < sources.length
+          ? sources[index].url
+          : await bufferedAudio(
+              fallback,
+              () => token === this.token,
+              (pct) => this.buffering(id, pct),
+            );
+      if (token !== this.token) {
+        if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+        return;
+      }
       const a = (this.loading = new Audio());
       a.volume = this.s.volume;
       a.preload = "auto";
@@ -159,7 +175,7 @@ export class Player {
                   ? "This device could not decode the audio."
                   : code === 2
                     ? "Audio connection interrupted. Check your network."
-                    : "YouTube returned a stream but the player could not open it. Try a local copy.",
+                    : "The audio format could not be played on this device.",
               );
       } finally {
         clearTimeout(timer);
@@ -174,16 +190,29 @@ export class Player {
     this.release(this.loading);
     this.loading = null;
     this.pending = true;
-    const online = isMusicId(id);
-    this.buffering(online ? id : null);
+    const remote = isMusicId(id);
+    let online = remote;
+    this.buffering(remote ? id : null);
     let a;
     try {
+      const trackInfo = this.lookup(id);
+      const copy =
+        remote &&
+        trackInfo &&
+        (s.tracks.find((t) => t.linkedSong === id) ||
+          matchSong(trackInfo, s.tracks));
+      const blob = copy
+        ? await media(copy.id).catch(() => null)
+        : remote
+          ? null
+          : await media(id);
+      if (token !== this.token) return;
+      online = remote && !blob;
       if (online) {
         a = await this.startStream(id, time, token);
       } else {
         this.init();
         await this.ctx?.resume();
-        const blob = await media(id);
         if (token !== this.token) return;
         if (!blob) throw Error("File missing. Import the track again.");
         a = this.loading = new Audio(URL.createObjectURL(blob));
@@ -241,8 +270,8 @@ export class Player {
       if (!s.queue.includes(id)) s.queue.push(id);
       s.recent = [id, ...s.recent.filter((x) => x !== id)].slice(0, 100);
       const track = this.current;
-      if (Number.isFinite(a.duration)) track.duration = a.duration;
-      if (navigator.mediaSession && window.MediaMetadata)
+      if (track && Number.isFinite(a.duration)) track.duration = a.duration;
+      if (track && navigator.mediaSession && window.MediaMetadata)
         navigator.mediaSession.metadata = new MediaMetadata({
           title: track.title,
           artist: track.artist,
@@ -273,6 +302,7 @@ export class Player {
       a.onerror = () => {
         if (a !== this.a) return;
         if (online) {
+          s.time = a.currentTime || s.time;
           this.a = null;
           this.release(a);
           this.update();
@@ -285,21 +315,16 @@ export class Player {
     } catch (e) {
       if (a && a !== this.a) this.release(a);
       if (token === this.token) {
-        if (online && this.lookup(id)) {
-          const copy = matchSong(this.lookup(id), s.tracks);
-          if (copy) {
-            s.queue = s.queue.map((other) => (other === id ? copy.id : other));
-            this.error("Streaming failed. Playing your local copy.");
-            return this.play(copy.id, time);
-          }
+        if (!this.a && remote) {
+          s.id = id;
+          s.time = time;
+          this.update();
         }
         this.error(
           online
             ? typeof e === "string"
               ? e
-              : e.name === "Error"
-                ? e.message
-                : "YouTube Music audio unavailable. Try another song."
+              : e?.message || "Audio request failed."
             : e.message || "Cannot play this format",
         );
         if (fade) s.pref.fade = 0;

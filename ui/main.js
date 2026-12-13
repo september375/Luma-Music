@@ -224,11 +224,21 @@ const player = new Player(
   tick,
   toast,
   (id) => local.get(id),
-  (id) => {
+  (id, percent) => {
     const output = $("output");
+    if (percent === undefined) {
+      all(".row.buffering").forEach((row) => row.classList.remove("buffering"));
+      if (id)
+        all(".row").forEach((row) => {
+          if (row.dataset.id === id) row.classList.add("buffering");
+        });
+    }
     if (id) {
       clearTimeout(notice);
-      output.textContent = "Loading " + local.get(id)?.title + "…";
+      output.textContent =
+        (percent === undefined ? "Loading " : "Buffering " + percent + "% · ") +
+        (local.get(id)?.title || "song") +
+        "…";
       output.className = "show";
       output.dataset.loading = "true";
     } else if (output.dataset.loading) {
@@ -485,7 +495,7 @@ ${s.tracks.length ? "<h2>Latest additions</h2>" + rows(s.tracks.slice(-12).rever
 }
 function waves() {
   const c = $("canvas");
-  if (!c) return;
+  if (!c || s.pref.theme === "Studio") return;
   const density = s.pref.fast ? 1 : 1.25;
   const w = (c.width = c.offsetWidth * density),
     h = (c.height = c.offsetHeight * density),
@@ -788,13 +798,26 @@ function resultsBody() {
   if (problem)
     return (
       html +
-      empty("Discovery unavailable", problem, pill("retry", Compass, "Retry"))
+      empty(
+        view === "Discover"
+          ? "Discovery unavailable"
+          : "Could not load results",
+        problem,
+        pill("retry", Compass, "Retry"),
+      )
     );
   if (busy)
     return (
       html +
-      '<div class="grid" aria-label="Searching">' +
-      '<div class="skeleton"></div>'.repeat(4) +
+      '<div class="song-loading" role="status" aria-label="Loading ' +
+      (music ? "songs" : esc(mode)) +
+      '">' +
+      [62, 44, 56, 39, 52, 48]
+        .map(
+          (width) =>
+            `<div class="skeleton" aria-hidden="true" style="--length:${width}%"><span>${icon(Music2)}</span><div></div><i></i></div>`,
+        )
+        .join("") +
       "</div>"
     );
   if (view === "Search" && phrase().length === 1 && !remote.length && !searched)
@@ -1064,8 +1087,8 @@ function settings() {
   const p = s.pref;
   const field = (k, l, type = "checkbox", a = 0, b = 100) =>
     `<label>${l}<input data-pref="${k}" type="${type}" ${type === "checkbox" ? (p[k] ? "checked" : "") : `min="${a}" max="${b}" value="${esc(k.startsWith("eq") ? p.eq[k[2]] : p[k])}"`}></label>`;
-  return `<section class="panel"><h2>Appearance</h2><div class="actions">${["Glass", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
-${field("fast", "Performance mode") + field("compact", "Compact player") + field("auto", "Match playing artwork") + field("accent", "Accent colour", "color") + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
+  return `<section class="panel"><h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
+${field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 <h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
 ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
@@ -1114,7 +1137,10 @@ function menu(id) {
           )
         : "") +
       (isMusicId(id)
-        ? ""
+        ? pill("linkAudio:" + id, FileAudio, "Use local audio file") +
+          (s.tracks.some((t) => t.linkedSong === id)
+            ? pill("unlinkAudio:" + id, X, "Unlink audio file")
+            : "")
         : pill("forget:" + id, Trash2, "Remove from library")),
   );
 }
@@ -1415,6 +1441,32 @@ async function action(code) {
       return go(k, a);
     case "list":
       return go("Mix", a);
+    case "unlinkAudio":
+      for (const track of s.tracks)
+        if (track.linkedSong === a) delete track.linkedSong;
+      toast("Local file unlinked");
+      break;
+    case "linkAudio":
+      if (!isMusicId(a) || !byId(a)) return;
+      return pick(
+        ["mp3", "m4a", "flac", "ogg", "opus", "wav", "aac"],
+        false,
+        async (file) => {
+          let track = s.tracks.find(
+            (t) => t.file === file.name && t.size === file.size,
+          );
+          if (!track) {
+            track = await song(file);
+            s.tracks.push(track);
+            local.set(track.id, track);
+          } else await media(track.id, file);
+          for (const t of s.tracks) if (t.linkedSong === a) delete t.linkedSong;
+          track.linkedSong = a;
+          if (!s.queue.includes(a)) s.queue = [a];
+          save();
+          return player.play(a);
+        },
+      );
     case "import": {
       let count = 0;
       await pick(
@@ -1845,7 +1897,7 @@ async function startApp() {
     if (typeof v.volume !== "number" || v.volume < 0 || v.volume > 1)
       v.volume = 0.75;
     if (
-      !["Glass", "Light", "Dark"].includes(pref.theme) ||
+      !["Glass", "Studio", "Light", "Dark"].includes(pref.theme) ||
       pref.scale < 85 ||
       pref.scale > 120 ||
       !/^#[0-9a-f]{6}$/i.test(pref.accent)

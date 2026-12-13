@@ -26,6 +26,19 @@ async fn music_audio(music: State<'_, innertube::Music>, id: String) -> Result<s
 }
 
 #[tauri::command]
+async fn music_part(
+    music: State<'_, innertube::Music>,
+    ticket: u64,
+    offset: u64,
+) -> Result<tauri::ipc::Response> {
+    let client = music.inner().clone();
+    tauri::async_runtime::spawn(async move { client.part(ticket, offset).await })
+        .await
+        .map_err(|_| "Audio transfer failed.")?
+        .map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
 async fn library(db: State<'_, Db>, data: Option<String>) -> Result<String> {
     let db = Db(db.inner().0.clone());
     tauri::async_runtime::spawn_blocking(move || db.state(data))
@@ -49,7 +62,8 @@ pub fn run() {
             audio::decode_audio,
             library,
             music_browse,
-            music_audio
+            music_audio,
+            music_part
         ])
         .run(tauri::generate_context!())
         .expect("Luma could not start")

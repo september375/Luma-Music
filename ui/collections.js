@@ -141,7 +141,7 @@ export function parseSpotify(raw, name) {
 }
 
 export function matchSong(needle, tracks) {
-  const artist = normalize(needle.artist.split(";")[0]);
+  const artist = normalize(needle.artist?.split(";")[0]);
   const title = normalize(needle.title);
   if (!artist || !title) return;
   return tracks.find(

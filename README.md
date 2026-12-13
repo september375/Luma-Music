@@ -14,10 +14,11 @@ Use the full source archive in a clean directory, or apply the update patch to t
 
 The updated workflow uses the SDK manager provided by the GitHub Ubuntu 24.04 runner. It skips installed packages, avoids the obsolete tools package and verifies the APK signature and native ABI. The Tauri CLI from package-lock.json generated compileSdk 37 and targetSdk 37. The release checkbox requires your signing secrets. Leave it unchecked for test builds.
 
-## Search and glass updates
+## Search and appearance
 
 - Local titles, artists and albums match in any word order. Search handles Latin accents, common typos and transpositions in longer words. Playlist names and playlist contents are searchable. Library mode keeps searches on the device. The last eight distinct successful online searches are saved on this device. Clear them from Search or Settings.
 - Music, Artists and Playlists search YouTube Music. Open an artist or playlist to play its tracks. Load more before saving a larger collection. Save loaded songs creates a local playlist of streaming references that still need internet access.
+- Glass stays the default. Choose Settings → Appearance → Studio for an opaque cream, evergreen and terracotta theme with a record sleeve design. Switching back restores the Glass settings. Loading placeholders follow the song list layout.
 - Glass mode uses the OS WebView backdrop filter where available, plus a simulated reflective rim, highlights and a four-by-four colour field from the current local cover. It does not use proprietary Apple components. Performance mode skips the live filter and colour field. Dark and Light remain available in Settings.
 - Playback position checkpoints use a small WebView local storage entry. Cover and track data retain the existing format.
 
@@ -96,7 +97,11 @@ Copy each APK from src-tauri/gen/android/app/build/outputs/apk before building t
 
 Discover mixes up to three recent search terms or recently played artists. Refresh rotates the mix. Tap a chip to focus on one term. Clearing search history leaves listening history intact. Online search sends terms to YouTube Music after a 400 ms pause or on Enter. Discover can repeat these queries. Choose Library before typing for local-only search.
 
-The unofficial music interface can change. If one stream fails, Luma tries a second compatible audio format when available, then looks for the same title and artist in your local library. Both streams may be blocked. Import a local audio file for reliable playback. Google playlist permission does not authorize streaming.
+If a local track matches the title and artist, Luma plays that file first. For untagged files, open the song’s three-dot menu → Use local audio file. This imports the file and remembers the association. Unlink audio file removes the explicit association. Matching by metadata still applies.
+
+For online playback, Luma tries up to two supported audio formats. If the WebView cannot open them, Rust requests one compatible track in 512 KiB ranges. This fallback buffers the entire compressed track in memory before playback and is limited to tracks up to 12 MiB. It can take longer to start. Switching tracks cancels remaining ranges. Audio links are short-lived and are never stored in the library.
+
+The unofficial music interface can change. A network or provider refusing audio (HTTP 403) can prevent playback even when search and playlist imports work. Google playlist permission does not grant streaming access. The player does not open an external browser or video player.
 
 Tap a song to stream it in Luma and queue the current results. Likes, playlists and recent plays store track metadata locally. Media URLs are resolved when playback starts and are never saved to the library. Selecting an older provider track searches for its title and artist. EQ, crossfade and M3U8 export apply to local files only.
 
@@ -118,7 +123,7 @@ Open Playlists → Import playlists or use Settings.
 
 ## Verification
 
-Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/innertube.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
+Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/innertube.py, tests/playback_recovery.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
 Test the APK on a physical device before distributing it. Public tracks can change or become unavailable. Audio output and media controls depend on WebView support.
 - There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline streaming or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
 
