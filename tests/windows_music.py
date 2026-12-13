@@ -37,12 +37,19 @@ with sync_playwright() as pw:
     p.goto(f"http://127.0.0.1:{server.server_port}")
     p.fill("#search","Artist")
     p.press("#search","Enter")
-    p.click('[data-do="remote:0"]')
+    first=p.locator('[data-do="remote:0"]')
+    first.hover()
+    p.wait_for_function("calls.some(c=>c.op==='prime')")
+    assert p.evaluate("calls")==[dict(op="prime",request="0",id="abcdefghij0")]
+    first.click()
+    p.wait_for_function("calls.at(-1)?.op==='load'")
+    p.wait_for_selector('.buffering[aria-busy="true"]')
+    assert not p.locator("output.show").count()
     p.wait_for_function("calls.at(-1)?.id==='abcdefghij0'")
     p.click('[data-do="remote:1"]')
     p.wait_for_function("calls.at(-1)?.id==='abcdefghij1'")
-    assert p.evaluate("calls.map(c=>c.op)")==['load','release','load']
-    p.evaluate("send('error',0,calls[0].request)")
+    assert p.evaluate("calls.map(c=>c.op)")==['prime','load','release','load']
+    p.evaluate("send('error',0,calls[1].request)")
     p.evaluate("send('playing')")
     p.wait_for_selector('footer [aria-label=Pause]')
     p.evaluate("send('time',13)")

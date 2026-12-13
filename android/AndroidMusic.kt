@@ -103,7 +103,9 @@ internal class AndroidMusic(private val context: Context) {
             if (!key.matches(Regex("[0-9]{1,18}"))) return@addWebMessageListener
             val pos = (args.optDouble("time", 0.0) * 1000).toLong().coerceIn(0L, 86400000L)
             val volume = args.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f)
-            if (args.optString("op") == "load") {
+            if (key == "0" && args.optString("op") == "prime") {
+                lazyResolver.value.prime(args.optString("id"))
+            } else if (args.optString("op") == "load") {
                 val id = args.optString("id")
                 if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return@addWebMessageListener
                 reset()

@@ -222,7 +222,9 @@ private suspend fun serve() = coroutineScope {
             val msg=line?.getOrNull()?.let {runCatching{Json.parseToJsonElement(it).jsonObject}.getOrNull()}
             if(msg!=null){
                 val op=msg.text("op")
-                if(op=="load"){
+                if(op=="prime" && msg.text("request")=="0"){
+                    resolver.prime(msg.text("id"))
+                }else if(op=="load"){
                     if(!msg.text("id").matches(Regex("[A-Za-z0-9_-]{11}")))continue
                     stop()
                     request=msg.text("request")

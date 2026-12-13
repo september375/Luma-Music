@@ -129,6 +129,43 @@ export class Player {
     if (id) this.play(id, 0, fade);
     else this.stop();
   }
+  prepare(track) {
+    const id = track.id;
+    if (
+      !native ||
+      this.pending ||
+      this.s.pref.fast ||
+      navigator.connection?.saveData ||
+      navigator.onLine === false ||
+      !/^yt_[\w-]{11}$/.test(id) ||
+      (this.playing && this.s.id === id)
+    )
+      return;
+    const now = performance.now();
+    if (this.hint && now - this.hint.at < (this.hint.id === id ? 20000 : 1800))
+      return;
+    if (
+      this.s.tracks.some((t) => t.linkedSong === id) ||
+      matchSong(track, this.s.tracks)
+    )
+      return;
+    this.hint = { id, at: now };
+    const bridge = window.LumaAudio || (this.windows ??= windowsBridge());
+    if (bridge) {
+      try {
+        bridge.postMessage(
+          JSON.stringify({ op: "prime", request: "0", id: id.slice(3) }),
+        );
+      } catch {}
+    } else if (!this.warm?.pending && !this.playing && !this.a?.transfer) {
+      const slot = (this.warm = { id, at: now, pending: true });
+      slot.promise = streamSources(id)
+        .catch(() => null)
+        .finally(() => {
+          slot.pending = false;
+        });
+    }
+  }
   async startStream(id, time, token) {
     const bridge = window.LumaAudio || (this.windows ??= windowsBridge());
     if (bridge && /^yt_[\w-]{11}$/.test(id)) {
@@ -159,7 +196,14 @@ export class Player {
       }
     }
     let last;
-    const sources = await streamSources(id);
+    const slot = this.warm;
+    this.warm = null;
+    const ready =
+      slot?.id === id && performance.now() - slot.at < 30000
+        ? await slot.promise
+        : null;
+    if (token !== this.token) return;
+    const sources = ready || (await streamSources(id));
     const attempts = [
       ...sources
         .filter(nativeSource)
@@ -255,6 +299,7 @@ export class Player {
     this.release(this.loading);
     this.loading = null;
     this.pending = true;
+    this.hint = null;
     const remote = isMusicId(id);
     let online = remote;
     this.buffering(remote ? id : null);
@@ -354,6 +399,7 @@ export class Player {
           !a.primed &&
           !a.paused &&
           !s.pref.fast &&
+          !navigator.connection?.saveData &&
           !s.random &&
           !this.pending &&
           left > 2 &&

@@ -113,13 +113,14 @@ impl Player {
         {
             *state = None;
         }
-        if state.is_none() && op == "load" {
+        let preview = op == "prime" && key == "0";
+        if state.is_none() && (op == "load" || preview) {
             *state = Some(Session::start()?);
         }
         let Some(s) = state.as_mut() else {
             return Ok(());
         };
-        {
+        if !preview {
             let mut sink = s.current.lock().map_err(|_| "Audio unavailable")?;
             if op == "load" {
                 *sink = Some((key.to_owned(), events));

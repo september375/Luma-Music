@@ -160,7 +160,6 @@ let saveTimer,
   readonly = false,
   chain = Promise.resolve();
 function toast(t) {
-  delete $("output").dataset.loading;
   $("output").textContent = String(t);
   $("output").className = "show";
   clearTimeout(notice);
@@ -226,27 +225,17 @@ const player = new Player(
   toast,
   (id) => local.get(id),
   (id, percent) => {
-    const output = $("output");
-    if (percent === undefined) {
-      all(".row.buffering,.home-song.buffering").forEach((row) =>
-        row.classList.remove("buffering"),
-      );
-      if (id)
-        all(".row,.home-song").forEach((row) => {
-          if (row.dataset.id === id) row.classList.add("buffering");
-        });
+    if (percent !== undefined) return;
+    for (const row of all(".row.buffering,.home-song.buffering")) {
+      row.classList.remove("buffering");
+      row.removeAttribute("aria-busy");
     }
-    if (id) {
-      clearTimeout(notice);
-      output.textContent =
-        (percent === undefined ? "Loading " : "Buffering " + percent + "% · ") +
-        (local.get(id)?.title || "song") +
-        "…";
-      output.className = "show";
-      output.dataset.loading = "true";
-    } else if (output.dataset.loading) {
-      delete output.dataset.loading;
-      output.className = "";
+    if (!id) return;
+    for (const row of all(".row,.home-song")) {
+      if (row.dataset.id === id) {
+        row.classList.add("buffering");
+        row.setAttribute("aria-busy", "true");
+      }
     }
   },
 );
@@ -1962,7 +1951,48 @@ async function action(code) {
   bar();
 }
 const run = (c) => action(c).catch((e) => toast(e.message || e));
+// Warm one likely selection, without starting playback or fetching the audio.
+let hintTimer;
+function intent(event, delay) {
+  const button = event.target.closest("button[data-do]");
+  if (!button || button.contains(event.relatedTarget)) return;
+  const [action, key, index] = button.dataset.do.split(":");
+  const t =
+    action === "listen"
+      ? homeRows.get(key)?.[+index]
+      : action === "remote"
+        ? remote[+key]
+        : action === "track" || action === "play"
+          ? byId(key)
+          : null;
+  if (!t || !isMusicId(t.id)) return;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => {
+    if (
+      button.isConnected &&
+      !document.hidden &&
+      (!delay || button.matches(":hover,:focus-visible"))
+    )
+      player.prepare(t);
+  }, delay);
+}
+document.addEventListener("pointerover", (e) => {
+  if (e.pointerType === "mouse") intent(e, 350);
+});
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches(":focus-visible")) intent(e, 350);
+});
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    clearTimeout(hintTimer);
+    if (e.pointerType === "touch") intent(e, 0);
+  },
+  { passive: true },
+);
+document.addEventListener("pointercancel", () => clearTimeout(hintTimer));
 document.onclick = (e) => {
+  clearTimeout(hintTimer);
   const b = e.target.closest("[data-do]");
   if (b) {
     e.preventDefault();

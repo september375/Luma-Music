@@ -34,44 +34,12 @@ internal class MusicResolver : AutoCloseable {
         innerTube = api
     )
 
-    // Only one short-lived link. No audio or credentials are persisted.
-    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var work: Job? = null
-    private var ready: Pair<String, AudioSource>? = null
-    private var preparedAt = 0L
+    private val prepared = PreparedTrack { extract(it, false) }
 
-    @Synchronized
-    fun prime(id: String) {
-        if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
-        work?.cancel()
-        ready = null
-        work = background.launch {
-            val track = try {
-                withTimeout(12000L) { extract(id, false) }
-            } catch (_: Exception) { return@launch }
-            synchronized(this@MusicResolver) {
-                if (isActive) {
-                    ready = id to track
-                    preparedAt = System.nanoTime()
-                }
-            }
-        }
-    }
-
-    @Synchronized
-    private fun take(id: String): AudioSource? {
-        work?.cancel()
-        work = null
-        val match = ready
-        ready = null
-        if (match == null || match.first != id ||
-            System.nanoTime() - preparedAt > 30000000000L) return null
-        return match.second
-    }
+    fun prime(id: String) = prepared.prime(id)
 
     suspend fun resolve(id: String, preferAac: Boolean = false): AudioSource {
-        val cached = take(id)
-        if (!preferAac && cached != null) return cached
+        if (!preferAac) prepared.take(id)?.let { return it }
         return extract(id, preferAac)
     }
 
@@ -97,7 +65,7 @@ internal class MusicResolver : AutoCloseable {
     }
 
     override fun close() {
-        background.cancel()
+        prepared.close()
         api.close()
         http.close()
     }
@@ -106,3 +74,44 @@ internal class MusicResolver : AutoCloseable {
 internal class AudioSource(
     val url: String, val headers: Map<String,String>, val size: Long?, val chunk: Long, val mime: String?
 )
+
+// A tap can claim the same in-flight lookup. Never keep audio bytes here.
+internal class PreparedTrack(private val lookup: suspend (String) -> AudioSource) : AutoCloseable {
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var work: Deferred<AudioSource?>? = null
+    private var key = ""
+    private var started = 0L
+
+    @Synchronized
+    fun prime(id: String) {
+        if (!id.matches(Regex("[a-zA-Z0-9_-]{11}"))) return
+        val now = System.nanoTime()
+        if (key == id && work != null && now - started < 30000000000L) return
+        work?.cancel()
+        key = id
+        started = now
+        work = background.async {
+            try {
+                withTimeoutOrNull(12000L) { lookup(id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun claim(id: String): Deferred<AudioSource?>? = synchronized(this) {
+        val pending = work
+        work = null
+        if (key == id && System.nanoTime() - started < 30000000000L) pending
+        else { pending?.cancel(); null }
+    }
+
+    suspend fun take(id: String): AudioSource? {
+        val pending = claim(id) ?: return null
+        return try { pending.await() } finally { pending.cancel() }
+    }
+
+    override fun close() { background.cancel() }
+}
