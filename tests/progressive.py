@@ -13,6 +13,7 @@ audio = subprocess.check_output([
     "-f", "webm", "pipe:1"
 ])
 part = 512 * 1024
+first = 128 * 1024
 assert part < len(audio) < 2 * part
 
 class Handler(SimpleHTTPRequestHandler):
@@ -36,7 +37,7 @@ proc = subprocess.Popen([helper,str(len(audio)),url+"/test.webm"],stdin=subproce
 reads = []
 def read(offset):
     reads.append(offset)
-    data = audio[offset:offset+part]
+    data = audio[offset:first if offset==0 else part if offset==first else offset+part]
     if proc:
         proc.stdin.write(f"{offset}\n".encode())
         proc.stdin.flush()
@@ -55,9 +56,9 @@ with sync_playwright() as pw:
     window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
       if(cmd==="library")return "{}";
       if(cmd==="music_browse")return {items:[{title:"Tone",kind:"Music",id:"yt_abcdefghijk",duration:44,artist:"Studio"}]};
-      if(cmd==="music_audio")return [{ticket:1,mime:'audio/webm; codecs="opus"',part:524288,size:SIZE,url:"https://test.googlevideo.com/unreachable"}];
+      if(cmd==="music_audio")return [{ticket:1,mime:'audio/webm; codecs="opus"',part:524288,first:131072,size:SIZE,url:"https://test.googlevideo.com/unreachable"}];
       if(cmd==="music_part"){
-        if(args.offset)await new Promise(resolve=>window.sendRest=resolve);
+        if(args.offset===131072)await new Promise(resolve=>window.sendRest=resolve);
         const data=await readPart(args.offset);
         return Uint8Array.from(atob(data),x=>x.charCodeAt(0)).buffer;
       }
@@ -72,7 +73,7 @@ with sync_playwright() as pw:
     assert reads==[0]
     p.evaluate("sendRest()")
     p.wait_for_function("document.querySelector('footer .elapsed').textContent.includes('03')")
-    assert reads==[0,part] and not errors, (reads, errors)
+    assert reads==[0,first,part] and not errors, (reads, errors)
     assert not p.locator("video,iframe").count()
     print("Progressive Opus played before second range and continued afterwards")
     browser.close()

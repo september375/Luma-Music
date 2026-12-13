@@ -69,7 +69,9 @@ internal class MediaReader(val length: Long, val block: Long,
         if (cancelled || pos >= length || count <= 0) return@Read 0L
         try {
             if (pos < base || pos >= base + cache.size) {
-                val end = minOf(length, pos + block)
+                // Deliver the first bytes promptly, then amortize request latency on longer reads.
+                val span = if (pos == 0L) minOf(block, 65536L) else block
+                val end = minOf(length, pos + span)
                 val data = readBlock(pos,end)
                 cache = data
                 base = pos
@@ -171,6 +173,8 @@ private fun JsonObject.text(k:String) = get(k)?.jsonPrimitive?.contentOrNull.orE
 private fun JsonObject.number(k:String) = text(k).toDoubleOrNull()?.takeIf {it.isFinite()} ?: 0.0
 
 private suspend fun serve() = coroutineScope {
+    // Load the decoder while the first link is being resolved.
+    launch(Dispatchers.IO) { runCatching { mpv } }
     val resolver = MusicResolver()
     val input = Channel<String>(64)
     thread(isDaemon=true,name="Luma controls"){
@@ -238,6 +242,7 @@ private suspend fun serve() = coroutineScope {
                         }
                         "volume"->{volume=msg.number("volume").coerceIn(0.0,1.0);player?.set("volume",(volume*100).toString())}
                         "seek"->{pos=msg.number("time").coerceIn(0.0,86400.0);player?.set("time-pos",pos.toString())}
+                        "prime"->if(started) resolver.prime(msg.text("id"))
                         "release"->stop()
                     }
                 }
@@ -301,7 +306,8 @@ private fun verify(){
     repeat(n){wav.putShort((1000*kotlin.math.sin(it*0.031)).toInt().toShort())}
     var interrupted=false
     var retried=false
-    val test=MediaReader(wav.capacity().toLong(),65536L){start,end->
+    val test=MediaReader(wav.capacity().toLong(),524288L){start,end->
+        if(start==0L)check(end==65535L)
         if(start>=441000 && !interrupted){interrupted=true;throw EOFException()}
         if(interrupted)retried=true
         wav.array().copyOfRange(start.toInt(),end.toInt()+1)

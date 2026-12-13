@@ -17,7 +17,7 @@ export function windowsBridge() {
           return invoke("windows_audio", { data, events });
         })
         .catch((error) => {
-          if (op !== "release")
+          if (op !== "release" && op !== "prime")
             bridge.onmessage?.({
               data: JSON.stringify({
                 request,

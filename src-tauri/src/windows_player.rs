@@ -100,7 +100,7 @@ impl Player {
         let key = msg["request"].as_str().unwrap_or_default();
         if !matches!(
             op,
-            "load" | "play" | "pause" | "release" | "seek" | "volume"
+            "load" | "play" | "pause" | "release" | "seek" | "volume" | "prime"
         ) || key.is_empty()
             || !key.bytes().all(|c| c.is_ascii_digit())
         {

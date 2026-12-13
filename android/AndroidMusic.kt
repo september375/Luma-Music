@@ -119,6 +119,7 @@ internal class AndroidMusic(private val context: Context) {
                     "pause" -> { wantsPlay = false; player?.pause() }
                     "seek" -> { position = pos; player?.seekTo(pos) }
                     "volume" -> { gain = volume; player?.volume = gain }
+                    "prime" -> if (player?.isPlaying == true) lazyResolver.value.prime(args.optString("id"))
                     "release" -> reset()
                 }
             }
@@ -150,7 +151,7 @@ internal class AndroidMusic(private val context: Context) {
                 val item = MediaItem.Builder().setUri(audio.url).setMimeType(audio.mime).build()
                 // Keep enough audio for short Wi-Fi dropouts without buffering most of a short song.
                 val buffer = DefaultLoadControl.Builder()
-                    .setBufferDurationsMsForStreaming(8000, 18000, 1000, 2000)
+                    .setBufferDurationsMsForStreaming(8000, 18000, 500, 2000)
                     .setTargetBufferBytes(1024 * 1024)
                     .build()
                 val p = ExoPlayer.Builder(context).setLoadControl(buffer).build()

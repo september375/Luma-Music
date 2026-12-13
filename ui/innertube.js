@@ -71,14 +71,21 @@ export function nativeSource({ ticket, size, part }) {
 }
 
 // The web layer passes opaque tickets, never arbitrary URLs, to the native client.
-async function* audioParts({ ticket, size, part }, signal) {
-  for (let offset = 0; offset < size; offset += part) {
+async function* audioParts({ ticket, size, part, first }, signal) {
+  for (let offset = 0; offset < size;) {
+    const end = Math.min(
+      size,
+      offset === 0 && first === 131072
+        ? first
+        : (Math.floor(offset / part) + 1) * part,
+    );
     if (signal.aborted) return;
     const raw = await call("music_part", { ticket, offset });
     if (signal.aborted) return;
     const bytes = new Uint8Array(raw);
-    if (bytes.byteLength !== Math.min(part, size - offset))
+    if (bytes.byteLength !== end - offset)
       throw Error("Incomplete audio transfer.");
+    offset = end;
     yield bytes;
   }
 }

@@ -15,6 +15,7 @@ use std::{
     time::Duration,
 };
 const PART: u64 = 512 * 1024;
+const FIRST: u64 = 128 * 1024;
 #[derive(Clone)]
 struct Source {
     ticket: u64,
@@ -244,7 +245,7 @@ impl Music {
                 .take(8)
                 .map(|s| {
                     let ticket = cache.issue(s.url.clone(), s.size, agent.to_string());
-                    json!({"url":s.url,"mime":s.mime,"size":s.size,"ticket":ticket,"part":PART})
+                    json!({"url":s.url,"mime":s.mime,"size":s.size,"ticket":ticket,"part":PART,"first":FIRST})
                 })
                 .collect(),
         ))
@@ -312,10 +313,15 @@ impl Music {
 }
 
 fn range_end(offset: u64, size: u64) -> Result<u64> {
-    if offset >= size || offset % PART != 0 || size > 12 * 1024 * 1024 {
+    if offset >= size || (offset != FIRST && offset % PART != 0) || size > 12 * 1024 * 1024 {
         return Err("Outside audio buffer limits.".into());
     }
-    Ok((offset + PART).min(size) - 1)
+    let limit = match offset {
+        0 => FIRST,
+        FIRST => PART,
+        _ => offset + PART,
+    };
+    Ok(limit.min(size) - 1)
 }
 
 fn validate_response(
@@ -362,7 +368,8 @@ mod tests {
     use super::*;
     #[test]
     fn enforce_audio_boundaries() {
-        assert_eq!(range_end(0, PART + 1).unwrap(), PART - 1);
+        assert_eq!(range_end(0, PART + 1).unwrap(), FIRST - 1);
+        assert_eq!(range_end(FIRST, PART + 1).unwrap(), PART - 1);
         assert_eq!(range_end(PART, PART + 1).unwrap(), PART);
         assert!(range_end(0, 0).is_err());
         assert!(range_end(1, 10).is_err());

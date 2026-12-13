@@ -13,6 +13,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import java.net.URI
+import kotlinx.coroutines.*
 
 /** Guest audio only. Never pass account cookies or playlist credentials to this client. */
 internal class MusicResolver : AutoCloseable {
@@ -33,7 +34,48 @@ internal class MusicResolver : AutoCloseable {
         innerTube = api
     )
 
+    // Only one short-lived link. No audio or credentials are persisted.
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var work: Job? = null
+    private var ready: Pair<String, AudioSource>? = null
+    private var preparedAt = 0L
+
+    @Synchronized
+    fun prime(id: String) {
+        if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
+        work?.cancel()
+        ready = null
+        work = background.launch {
+            val track = try {
+                withTimeout(12000L) { extract(id, false) }
+            } catch (_: Exception) { return@launch }
+            synchronized(this@MusicResolver) {
+                if (isActive) {
+                    ready = id to track
+                    preparedAt = System.nanoTime()
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun take(id: String): AudioSource? {
+        work?.cancel()
+        work = null
+        val match = ready
+        ready = null
+        if (match == null || match.first != id ||
+            System.nanoTime() - preparedAt > 30000000000L) return null
+        return match.second
+    }
+
     suspend fun resolve(id: String, preferAac: Boolean = false): AudioSource {
+        val cached = take(id)
+        if (!preferAac && cached != null) return cached
+        return extract(id, preferAac)
+    }
+
+    private suspend fun extract(id: String, preferAac: Boolean): AudioSource {
         require(Regex("[a-zA-Z0-9_-]{11}").matches(id))
         val result = extractor.extract(
             videoId = id,
@@ -55,6 +97,7 @@ internal class MusicResolver : AutoCloseable {
     }
 
     override fun close() {
+        background.cancel()
         api.close()
         http.close()
     }

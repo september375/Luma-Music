@@ -348,6 +348,30 @@ export class Player {
         this.tick();
         const left = a.duration - a.currentTime,
           f = s.pref.fade;
+        // Speculate only on a predictable, online queue transition.
+        if (
+          a instanceof NativeAudio &&
+          !a.primed &&
+          !a.paused &&
+          !s.pref.fast &&
+          !s.random &&
+          !this.pending &&
+          left > 2 &&
+          left <= 18 &&
+          a.currentTime >= 3 &&
+          navigator.onLine !== false
+        ) {
+          const next = this.next(1, true);
+          a.primed = true;
+          if (
+            next &&
+            next !== id &&
+            /^yt_[\w-]{11}$/.test(next) &&
+            !s.tracks.some((t) => t.linkedSong === next) &&
+            !matchSong(this.lookup(next) || {}, s.tracks)
+          )
+            a.send("prime", { id: next.slice(3) });
+        }
         if (
           a.g &&
           f &&

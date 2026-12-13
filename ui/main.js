@@ -227,9 +227,11 @@ const player = new Player(
   (id, percent) => {
     const output = $("output");
     if (percent === undefined) {
-      all(".row.buffering").forEach((row) => row.classList.remove("buffering"));
+      all(".row.buffering,.home-song.buffering").forEach((row) =>
+        row.classList.remove("buffering"),
+      );
       if (id)
-        all(".row").forEach((row) => {
+        all(".row,.home-song").forEach((row) => {
           if (row.dataset.id === id) row.classList.add("buffering");
         });
     }
@@ -486,19 +488,137 @@ function rows(tracks, order = false) {
       : "")
   );
 }
-function home() {
-  const t = byId(s.recent[0]) || s.tracks[0];
-  return `<section class="hero"><canvas></canvas><div><small>${t ? "FROM YOUR LIBRARY" : "LUMA MUSIC"}</small><h2>${esc(t?.title || "Your sound, your space.")}</h2><p>${esc(t ? t.artist : "Bring your collection together or discover music on YouTube Music.")}</p><div class="actions">${t ? pill("play:" + t.id, Play, "Play", "white") : pill("import", Plus, "Import music", "white")}${pill("nav:1", Compass, "Discover")}</div></div>${t ? art(t, true) : ""}</section>
-<h2>${s.recent.length ? "Recently played" : "Quick access"}</h2>${
-    s.recent.length
-      ? grid(
-          ids(s.recent)
-            .slice(0, 5)
-            .map((t) => card(t, "play:" + t.id)),
-        )
-      : shortcuts([3, 6, 7])
+const moods = [
+  ["Late night", "Dream pop", "#28124b", "#d64e97", "#ffca92"],
+  ["Slow mornings", "Acoustic soul", "#b0473e", "#ffb563", "#fff4c6"],
+  ["Deep focus", "Ambient electronic", "#0b3650", "#4abdae", "#caf8f1"],
+  ["Off the grid", "Indie rock", "#372351", "#8678d6", "#ffbeb1"],
+  ["Golden hour", "Mellow R&B", "#79224c", "#fd7050", "#ffde85"],
+  ["City lights", "Synthwave", "#141e60", "#395ce5", "#b8eaff"],
+  ["On repeat", "Dance pop", "#6c1658", "#eb4980", "#ffe2ee"],
+  ["Open roads", "Alternative rock", "#164342", "#8bc180", "#ffed9b"],
+];
+// The small landscapes are drawn locally. No image requests on first paint.
+function sleeve([title, genre, top, bottom, sun], i) {
+  let layers = "";
+  for (let n = 0; n < 4; n++) {
+    let d = "M0 160";
+    for (let x = 0; x <= 300; x += 5) {
+      const y =
+        88 +
+        15 * n +
+        18 * Math.sin(x * 0.018 + n + i * 2) +
+        9 * Math.sin(x * 0.043 + i * 4 + n) +
+        3 * Math.cos(x * 0.13 + n + i);
+      d += "L" + x + " " + Math.round(y);
+    }
+    layers +=
+      '<path d="' +
+      d +
+      'L300 160Z" fill="#0a0c24" opacity="' +
+      (0.24 + n * 0.13) +
+      '"/>';
   }
-${s.tracks.length ? "<h2>Latest additions</h2>" + rows(s.tracks.slice(-12).reverse()) : ""}`;
+  return `<button class="mood" data-do="mood:${i}" style="--sky:${top};--sunset:${bottom}" aria-label="Search ${genre} songs">
+ <svg viewBox="0 0 300 160" preserveAspectRatio="none" aria-hidden="true"><circle cx="${205 + (i % 3) * 18}" cy="${50 + (i % 4) * 10}" r="${24 + (i % 3) * 8}" fill="${sun}"/>${layers}</svg>
+ <small>${esc(genre)}</small><b>${esc(title)}</b>${icon(ChevronRight)}</button>`;
+}
+const landscapes = moods.map(sleeve).join("");
+let homeRows = new Map(),
+  homeTimer;
+function shelf(key, title, content) {
+  return `<section class="shelf" aria-label="${esc(title)}"><div class="shelf-head"><h2>${esc(title)}</h2>${btn("slide:" + key + ":-1", ChevronLeft, "Previous in " + title)}${btn("slide:" + key + ":1", ChevronRight, "Next in " + title)}</div><div class="rail" id="rail-${key}">${content}</div></section>`;
+}
+function songShelf(key, title, tracks) {
+  const items = tracks.filter((t) => t && !isLegacy(t.id)).slice(0, 14);
+  if (!items.length) return "";
+  homeRows.set(key, items);
+  return shelf(
+    key,
+    title,
+    items
+      .map(
+        (t, i) =>
+          `<button class="card home-song" data-id="${esc(t.id)}" data-do="listen:${key}:${i}">${art(t, true)}<span class="home-play">${icon(Play)}</span>${label(t)}</button>`,
+      )
+      .join(""),
+  );
+}
+function home() {
+  const hour = new Date().getHours();
+  const greeting =
+    hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const recent = ids(s.recent.slice(0, 14)),
+    loved = ids(s.likes.slice(-14).reverse());
+  const start = Math.max(0, s.queue.indexOf(s.id) + 1);
+  const playlists = s.lists.slice(0, 12).map((t) => card(t, "list:" + t.id));
+  return `<div class="home-view"><div class="hero greeting"><h1>${greeting}</h1><div>${btn("import", Plus, "Import music", "Import", "pill")}${btn("nav:1", Compass, "Discover", "Discover", "pill")}</div></div>
+ ${songShelf("recent", "Recently played", recent)}
+ ${shelf("moods", "Mixes by mood", landscapes)}
+ ${songShelf("liked", "Your favorites", loved)}
+ ${playlists.length ? shelf("lists", "Your playlists", playlists.join("")) : ""}
+ ${songShelf("new", "Recently added", s.tracks.slice(-14).reverse())}
+ ${songShelf("next", "Up next", ids(s.queue.slice(start, start + 14)))}
+ <div id="home-picks"></div>
+ ${!recent.length && !s.tracks.length ? "<h2>Quick access</h2>" + shortcuts([3, 6, 7]) : ""}</div>`;
+}
+async function fillHome(box) {
+  if (
+    !box?.isConnected ||
+    document.hidden ||
+    !native ||
+    mode === "Library" ||
+    navigator.onLine === false ||
+    player.pending
+  )
+    return;
+  const seeds = discoverySeeds().slice(0, 2);
+  if (!seeds.length && s.tracks.length) return;
+  const terms = seeds.length
+    ? seeds
+    : ["Indie & alternative", "Chill electronic"];
+  const seen = new Set(s.recent.slice(0, 14));
+  const controller = (musicRequest = new AbortController());
+  for (const [i, q] of terms.entries()) {
+    if (
+      !box.isConnected ||
+      controller.signal.aborted ||
+      player.pending ||
+      document.hidden
+    )
+      return;
+    const params = { mode: "Music", q, page: "" },
+      key = JSON.stringify(params);
+    let cached = pagesCache.get(key);
+    try {
+      if (!cached || cached.expires <= Date.now()) {
+        if (s.pref.fast) continue;
+        const data = await browseMusic(params, controller);
+        if (!box.isConnected || controller.signal.aborted) return;
+        cachePage(key, data);
+        cached = pagesCache.get(key);
+      }
+      const songs = [];
+      for (const t of cached.data.items) {
+        if (t.kind !== "Music" || !isMusicId(t.id) || seen.has(t.id)) continue;
+        seen.add(t.id);
+        songs.push(t);
+        if (songs.length === 12) break;
+      }
+      const markup = songShelf(
+        "picks" + i,
+        seeds.length ? "Inspired by " + q : q,
+        songs,
+      );
+      if (markup) {
+        box.insertAdjacentHTML("beforeend", markup);
+        watch(box);
+        highlight();
+      }
+    } catch {
+      /* Home remains usable with just the local library. */
+    }
+  }
 }
 function waves() {
   const c = $("canvas");
@@ -939,6 +1059,8 @@ async function query(more = false) {
   }
 }
 function draw() {
+  clearTimeout(homeTimer);
+  homeRows.clear();
   collection = [];
   if (view === "Lyrics") activeLine = -1;
   const title = ["Artist", "Playlist"].includes(view)
@@ -949,7 +1071,9 @@ function draw() {
         ? arg
         : view;
   article.innerHTML =
-    (view === "Now Playing" ? "" : "<h1>" + esc(title) + "</h1>") +
+    (["Now Playing", "Home"].includes(view)
+      ? ""
+      : "<h1>" + esc(title) + "</h1>") +
     (view === "Home"
       ? home()
       : ["Discover", "Search", "Playlist", "Artist"].includes(view)
@@ -961,13 +1085,17 @@ function draw() {
             : view === "Lyrics"
               ? lyrics()
               : localPage());
+  if (view === "Home") {
+    const box = $("#home-picks");
+    homeTimer = setTimeout(() => fillHome(box), 450);
+  }
   watch();
   waves();
   highlight();
   tick();
 }
 function highlight() {
-  all(".row").forEach((r) =>
+  all(".row,.home-song").forEach((r) =>
     r.classList.toggle("playing", r.dataset.id === s.id),
   );
 }
@@ -1359,6 +1487,30 @@ async function action(code) {
     return go("Search");
   }
   switch (k) {
+    case "slide": {
+      const rail = $("#rail-" + parts[0]);
+      rail?.scrollBy({
+        left: Number(parts[1]) * rail.clientWidth * 0.87,
+        behavior:
+          s.pref.fast || matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth",
+      });
+      return;
+    }
+    case "mood":
+      mode = "Music";
+      search.value = moods[i][1];
+      return go("Search");
+    case "listen": {
+      const tracks = homeRows.get(parts[0]);
+      const track = tracks?.[Number(parts[1])];
+      if (!track) return;
+      for (const t of tracks) if (!local.has(t.id)) local.set(t.id, t);
+      s.queue = tracks.map((t) => t.id);
+      s.random = false;
+      return player.play(track.id);
+    }
     case "close":
       importRevision++;
       importLists = [];
