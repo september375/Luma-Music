@@ -1,5 +1,10 @@
 import { matchSong } from "./collections.js";
-import { isMusicId, streamSources, bufferedAudio } from "./innertube.js";
+import {
+  isMusicId,
+  streamSources,
+  nativeSource,
+  feedAudio,
+} from "./innertube.js";
 import { media, call, native } from "./platform.js";
 export class Player {
   constructor(state, update, tick, error, lookup, buffering) {
@@ -79,6 +84,7 @@ export class Player {
   }
   release(a) {
     if (a) {
+      a.transfer?.abort();
       a.pause();
       a.g?.disconnect();
       a.node?.disconnect();
@@ -123,48 +129,76 @@ export class Player {
   async startStream(id, time, token) {
     let last;
     const sources = await streamSources(id);
-    const fallback = sources.find(
-      (t) => t.ticket && t.size > 0 && t.size <= 12 * 1024 * 1024,
-    );
-    for (let index = 0; index < sources.length + (fallback ? 1 : 0); index++) {
+    const attempts = [
+      ...sources
+        .filter(nativeSource)
+        .map((source) => ({ source, native: true })),
+      ...sources.map((source) => ({ source, native: false })),
+    ];
+    const denied = new Set();
+    let transportError;
+    for (const attempt of attempts) {
       if (token !== this.token) return;
-      const url =
-        index < sources.length
-          ? sources[index].url
-          : await bufferedAudio(
-              fallback,
-              () => token === this.token,
-              (pct) => this.buffering(id, pct),
-            );
-      if (token !== this.token) {
-        if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
-        return;
-      }
+      // A denied native URL should not be requested again by the WebView.
+      if (!attempt.native && denied.has(attempt.source.url)) continue;
       const a = (this.loading = new Audio());
       a.volume = this.s.volume;
       a.preload = "auto";
-      a.src = url;
       let timer;
       try {
+        const failed = new Promise((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                Error("Audio took too long to start. Check your connection."),
+              ),
+            20000,
+          );
+          a.transfer = new AbortController();
+          a.transfer.signal.addEventListener(
+            "abort",
+            () => reject(Error("Cancelled")),
+            { once: true },
+          );
+        });
+        let pumping;
+        if (attempt.native) {
+          pumping = feedAudio(a, attempt.source, a.transfer.signal, (pct) =>
+            this.buffering(id, pct),
+          );
+          if (!a.src) await Promise.race([pumping, failed]);
+        } else a.src = attempt.source.url;
+        if (token !== this.token) return;
         if (time) a.currentTime = time;
-        await Promise.race([
-          a.play(),
-          new Promise((_, reject) => {
-            timer = setTimeout(
-              () =>
-                reject(
-                  Error("Audio took too long to start. Check your connection."),
-                ),
-              15000,
+        const started = a.play();
+        if (pumping) {
+          const playing = pumping.then(() => started);
+          await Promise.race([started, playing, failed]);
+          pumping.catch((e) => {
+            if (a.transfer.signal.aborted || this.a !== a) return;
+            this.s.time = a.currentTime;
+            this.a = null;
+            this.release(a);
+            this.update();
+            this.error(
+              typeof e === "string"
+                ? e
+                : "Audio interrupted. Press Play to reconnect.",
             );
-          }),
-        ]);
+          });
+        } else await Promise.race([started, failed]);
         return a;
       } catch (e) {
+        if (attempt.native && typeof e === "string") transportError = e;
         const code = a.error?.code;
         this.release(a);
         if (token !== this.token) return;
         this.loading = null;
+        if (typeof e === "string" && /HTTP (401|429)/.test(e)) throw e;
+        if (typeof e === "string" && e.includes("HTTP 403")) {
+          denied.add(attempt.source.url);
+          continue;
+        }
         if (e.name === "NotAllowedError")
           throw Error("Playback needs a tap. Select the track again.");
         last =
@@ -181,7 +215,7 @@ export class Player {
         clearTimeout(timer);
       }
     }
-    throw last;
+    throw transportError || last;
   }
   async play(id, time = 0, fade = 0) {
     if (!id) return this.error("Import a song to start listening.");

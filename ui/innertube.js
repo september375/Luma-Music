@@ -50,34 +50,84 @@ export async function streamSources(id) {
       u.hostname.endsWith(".googlevideo.com")
     ) {
       const codec = item.mime.split(";")[0];
-      if (!byCodec.has(codec)) byCodec.set(codec, item);
+      const current = byCodec.get(codec);
+      if (!current || (!nativeSource(current) && nativeSource(item)))
+        byCodec.set(codec, item);
     }
   }
   if (byCodec.size) return [...byCodec.values()].slice(0, 2);
   throw Error("No compatible YouTube Music audio format on this device.");
 }
 
-// Bound native IPC and release each temporary URL when playback stops.
-export async function bufferedAudio(source, active, progress) {
-  const { ticket, size, part, mime } = source;
-  if (
-    !Number.isSafeInteger(ticket) ||
-    !Number.isSafeInteger(size) ||
-    size <= 0 ||
-    size > 12 * 1024 * 1024 ||
-    part !== 512 * 1024
-  )
-    throw Error("This track cannot use the memory-limited audio fallback.");
-  const chunks = [];
+export function nativeSource({ ticket, size, part }) {
+  return (
+    Number.isSafeInteger(ticket) &&
+    ticket > 0 &&
+    Number.isSafeInteger(size) &&
+    size > 0 &&
+    size <= 12 * 1024 * 1024 &&
+    part === 512 * 1024
+  );
+}
+
+// The web layer passes opaque tickets, never arbitrary URLs, to the native client.
+async function* audioParts({ ticket, size, part }, signal) {
   for (let offset = 0; offset < size; offset += part) {
-    if (!active()) return;
+    if (signal.aborted) return;
     const raw = await call("music_part", { ticket, offset });
-    if (!active()) return;
+    if (signal.aborted) return;
     const bytes = new Uint8Array(raw);
     if (bytes.byteLength !== Math.min(part, size - offset))
       throw Error("Incomplete audio transfer.");
-    chunks.push(bytes);
-    progress(Math.floor(((offset + bytes.byteLength) * 100) / size));
+    yield bytes;
   }
-  return URL.createObjectURL(new Blob(chunks, { type: mime.split(";")[0] }));
+}
+
+function until(target, event, signal) {
+  return new Promise((resolve, reject) => {
+    const finish = (e) => {
+      target.removeEventListener(event, finish);
+      target.removeEventListener("error", finish);
+      signal.removeEventListener("abort", finish);
+      if (e.type === event) resolve();
+      else reject(Error("Audio buffer closed."));
+    };
+    target.addEventListener(event, finish);
+    target.addEventListener("error", finish);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
+// Start playback while later ranges arrive. Only use MediaSource for explicitly
+// supported codecs. Plain audio files and older WebViews use bounded blobs.
+export async function feedAudio(a, source, signal, progress) {
+  const { mime, size } = source;
+  if (mime.includes("codecs") && window.MediaSource?.isTypeSupported(mime)) {
+    const media = new MediaSource();
+    const ready = until(media, "sourceopen", signal);
+    a.src = URL.createObjectURL(media);
+    a.load();
+    await ready;
+    if (signal.aborted) return;
+    const buffer = media.addSourceBuffer(mime);
+    for await (const bytes of audioParts(source, signal)) {
+      if (signal.aborted) return;
+      buffer.appendBuffer(bytes);
+      await until(buffer, "updateend", signal);
+    }
+    if (!signal.aborted && media.readyState === "open") media.endOfStream();
+  } else {
+    const chunks = [];
+    let total = 0;
+    for await (const bytes of audioParts(source, signal)) {
+      if (signal.aborted) return;
+      chunks.push(bytes);
+      total += bytes.byteLength;
+      progress(Math.floor((total * 100) / size));
+    }
+    if (!signal.aborted)
+      a.src = URL.createObjectURL(
+        new Blob(chunks, { type: mime.split(";")[0] }),
+      );
+  }
 }

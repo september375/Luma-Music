@@ -1,4 +1,4 @@
-"""Exercise WebView failures, binary IPC, offline audio linking and the opt-in UI."""
+"""Exercise per-format access failures, binary IPC, offline audio linking and the opt-in UI."""
 import base64
 import io
 import os
@@ -27,7 +27,7 @@ with sync_playwright() as pw:
     window.isTauri=true;
     const audio=Uint8Array.from(atob('BASE64'), c=>c.charCodeAt(0));
     const part=524288;
-    window.chunks=[];
+    window.chunks=[];window.tickets=[];
     window.lookups=0;
     window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
       if(cmd==='library'){if(args.data)localStorage.luma=args.data;return localStorage.luma||'{}';}
@@ -40,8 +40,9 @@ with sync_playwright() as pw:
         return ['audio/webm','audio/wav'].map((mime,i)=>({ticket:1+i,part,size:audio.length,mime,url:'https://test.googlevideo.com/'+i}));
       }
       if(cmd==='music_part'){
+        tickets.push(args.ticket);
+        if(args.ticket===1 || window.deny)throw 'Audio request denied (HTTP 403).';
         chunks.push(args.offset);
-        if(window.deny)throw 'Audio request denied (HTTP 403).';
         return audio.slice(args.offset,args.offset+part).buffer;
       }
       if(cmd==='plugin:dialog|open')return '/tmp/test.wav';
@@ -73,9 +74,11 @@ with sync_playwright() as pw:
     click("remote:0")
     p.wait_for_selector('footer [aria-label="Pause"]')
     assert p.evaluate("chunks")==[0,524288]
+    assert p.evaluate("tickets")==[1,2,2]
     p.evaluate("window.deny=true")
     click("remote:1")
     p.wait_for_selector("output.show:text('403')")
+    assert p.evaluate("tickets")==[1,2,2,1,2]
     assert not p.locator(".buffering").count()
     click("menu:yt_abcdefghij1")
     click("linkAudio:yt_abcdefghij1")

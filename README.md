@@ -99,7 +99,7 @@ Discover mixes up to three recent search terms or recently played artists. Refre
 
 If a local track matches the title and artist, Luma plays that file first. For untagged files, open the song’s three-dot menu → Use local audio file. This imports the file and remembers the association. Unlink audio file removes the explicit association. Matching by metadata still applies.
 
-For online playback, Luma tries up to two supported audio formats. If the WebView cannot open them, Rust requests one compatible track in 512 KiB ranges. This fallback buffers the entire compressed track in memory before playback and is limited to tracks up to 12 MiB. It can take longer to start. Switching tracks cancels remaining ranges. Audio links are short-lived and are never stored in the library.
+For online playback, Rust keeps the client profile used to resolve the song when requesting audio. Supported WebViews play as 512 KiB ranges arrive. Other WebViews buffer the compressed song before playback. The native path accepts up to 12 MiB per format and prefers lower bitrates when needed to fit. Larger streams use the direct player. If a format is unavailable, Luma can try a second compatible format. The player stops on authentication or rate-limit errors. Audio links are short-lived and are never stored in the library.
 
 The unofficial music interface can change. A network or provider refusing audio (HTTP 403) can prevent playback even when search and playlist imports work. Google playlist permission does not grant streaming access. The player does not open an external browser or video player.
 
@@ -123,7 +123,7 @@ Open Playlists → Import playlists or use Settings.
 
 ## Verification
 
-Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/innertube.py, tests/playback_recovery.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
+Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/innertube.py, tests/progressive.py, tests/playback_recovery.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
 Test the APK on a physical device before distributing it. Public tracks can change or become unavailable. Audio output and media controls depend on WebView support.
 - There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline streaming or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
 

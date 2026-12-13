@@ -18,6 +18,7 @@ const PART: u64 = 512 * 1024;
 #[derive(Clone)]
 struct Source {
     ticket: u64,
+    agent: String,
     url: String,
     size: u64,
 }
@@ -27,10 +28,11 @@ struct Tickets {
     entries: VecDeque<Source>,
 }
 impl Tickets {
-    fn issue(&mut self, url: String, size: u64) -> u64 {
+    fn issue(&mut self, url: String, size: u64, agent: String) -> u64 {
         self.serial += 1;
         self.entries.push_back(Source {
             ticket: self.serial,
+            agent,
             url,
             size,
         });
@@ -47,7 +49,6 @@ pub struct Music(pub RustyPipe, reqwest::Client, Arc<Mutex<Tickets>>);
 
 pub fn client() -> Result<Music> {
     let http = reqwest::Client::builder()
-        .user_agent(concat!("LumaMusic/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(14))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() < 3 && audio_host(attempt.url().as_str()) {
@@ -213,9 +214,12 @@ impl Music {
         if id.len() != 11 || !valid_id(id) {
             return Err("Invalid song ID.".into());
         }
-        let player = self.0.query().player(id).await.map_err(|_| {
+        let query = self.0.query();
+        let player = query.player(id).await.map_err(|_| {
             "YouTube Music did not provide audio. This track may require sign-in or be unavailable."
         })?;
+        // Keep the resolver and media request on the same RustyPipe client profile.
+        let agent = query.user_agent(player.client_type);
         let mut streams = player.audio_streams;
         streams.retain(|s| {
             s.drm_track_type.is_none()
@@ -239,7 +243,7 @@ impl Music {
                 .into_iter()
                 .take(8)
                 .map(|s| {
-                    let ticket = cache.issue(s.url.clone(), s.size);
+                    let ticket = cache.issue(s.url.clone(), s.size, agent.to_string());
                     json!({"url":s.url,"mime":s.mime,"size":s.size,"ticket":ticket,"part":PART})
                 })
                 .collect(),
@@ -261,6 +265,8 @@ impl Music {
         let mut response = self
             .1
             .get(src.url)
+            .header(reqwest::header::USER_AGENT, src.agent)
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
             .header(reqwest::header::RANGE, format!("bytes={offset}-{end}"))
             .send()
             .await
