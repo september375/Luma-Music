@@ -1289,6 +1289,7 @@ function settings() {
   return `<section class="panel"><h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
 ${field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
+${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
 <h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
 ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
 <h2>Accounts & discovery</h2><div class="actions">${pill("bring", Import, "Import playlists") + pill("forgetSearch", Trash2, "Clear search history")}</div>
@@ -1299,25 +1300,143 @@ function popup(html) {
   if (!dialog.open) dialog.showModal();
   watch(dialog);
 }
+let galleryBusy = false;
+async function gallery(action) {
+  if (galleryBusy) throw Error("Finish choosing a photo first.");
+  galleryBusy = true;
+  const bridge = window.LumaGallery;
+  try {
+    return await new Promise((resolve, reject) => {
+      bridge.onmessage = ({ data }) => {
+        try {
+          const r = JSON.parse(data);
+          if (r.error) throw Error(r.error);
+          if (r.message) toast(r.message);
+          resolve(
+            r.image
+              ? new Blob(
+                  [Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0))],
+                  { type: "image/jpeg" },
+                )
+              : null,
+          );
+        } catch (err) {
+          reject(err);
+        }
+      };
+      bridge.postMessage(action);
+    });
+  } finally {
+    bridge.onmessage = null;
+    galleryBusy = false;
+  }
+}
+
 function editor(p, initial) {
+  const item = p || { id: crypto.randomUUID(), ids: initial ? [initial] : [] };
   popup(
-    `<h2>${p ? "Edit" : "Create"} playlist</h2><form><input name="title" placeholder="Playlist name" required maxlength="90" value="${esc(p?.name)}"><textarea name="details" maxlength="500" placeholder="Description">${esc(p?.description)}</textarea>${p ? '<div class="actions">' + pill("picture", ImagePlus, "Set cover") + (p.color ? pill("removeCover", Trash2, "Remove cover") : "") + "</div>" : ""}<button class="pill primary">Save playlist</button></form>`,
+    `<h2>${p ? "Edit" : "Create"} playlist</h2><form>
+    <input name="title" placeholder="Playlist name" required maxlength="90" value="${esc(p?.name)}">
+    <div style="display:flex;align-items:center;gap:14px">
+    <div class="cover-preview" style="width:84px;flex:none">${art(p || { name: "Playlist" })}</div>
+    <div style="display:grid;gap:6px">
+    <button type="button" class="pill" id="photo">${icon(ImagePlus)}${window.LumaGallery ? "Choose from gallery" : "Choose photo"}</button>
+    <button type="button" class="pill" id="remove-photo" style="${p?.color ? "" : "display:none"}">${icon(Trash2)}Remove cover</button></div></div>
+    <p role="alert" hidden></p>
+    <textarea name="details" maxlength="500" placeholder="Description">${esc(p?.description)}</textarea>
+    <button type="submit" class="pill primary">Save playlist</button></form>`,
   );
-  dialog.querySelector("form").onsubmit = (e) => {
+  const form = dialog.querySelector("form"),
+    preview = form.querySelector(".cover-preview"),
+    photo = form.querySelector("#photo"),
+    remove = form.querySelector("#remove-photo"),
+    alert = form.querySelector("[role=alert]");
+  let draft, url;
+  function cleanup() {
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+  }
+  dialog.addEventListener(
+    "close",
+    () => {
+      cleanup();
+      draft = undefined;
+    },
+    { once: true },
+  );
+  function busy(value) {
+    for (const b of form.querySelectorAll("button")) b.disabled = value;
+  }
+  function report(e) {
+    alert.textContent = e.message || String(e);
+    alert.hidden = false;
+  }
+  async function choose(file) {
+    if (!file || !form.isConnected || !dialog.open) return;
+    if (file.size > 16000000) throw Error("Choose a photo below 16 MB.");
+    const next = URL.createObjectURL(file),
+      img = new Image();
+    img.src = next;
+    img.alt = "Playlist cover preview";
+    try {
+      await img.decode();
+    } catch {
+      URL.revokeObjectURL(next);
+      throw Error("Choose a valid image.");
+    }
+    if (!form.isConnected || !dialog.open) {
+      URL.revokeObjectURL(next);
+      return;
+    }
+    cleanup();
+    url = next;
+    draft = file;
+    preview.querySelector(".art").replaceChildren(img);
+    remove.style.display = "";
+  }
+  photo.onclick = async () => {
+    busy(true);
+    alert.hidden = true;
+    try {
+      if (window.LumaGallery) await choose(await gallery("cover"));
+      else await pick(["png", "jpg", "jpeg", "webp"], false, choose);
+    } catch (e) {
+      report(e);
+    } finally {
+      busy(false);
+    }
+  };
+  remove.onclick = () => {
+    cleanup();
+    draft = null;
+    preview.innerHTML = art({ name: "Playlist" });
+    remove.style.display = "none";
+    alert.hidden = true;
+  };
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    const f = new FormData(e.target),
+    const f = new FormData(form),
       name = f.get("title").trim();
-    if (!name) return;
-    const item = p || {
-      id: crypto.randomUUID(),
-      ids: initial ? [initial] : [],
-    };
-    item.name = name;
-    item.description = f.get("details").trim();
-    if (!p) s.lists.unshift(item);
-    dialog.close();
-    save();
-    go("Mix", item.id);
+    if (!name || photo.disabled) return;
+    busy(true);
+    try {
+      if (draft) {
+        item.color = await cover(draft, item.id);
+        invalidate(item.id);
+      } else if (draft === null && item.color) {
+        await removeData(item.id);
+        delete item.color;
+      }
+      item.name = name;
+      item.description = f.get("details").trim();
+      if (!p) s.lists.unshift(item);
+      dialog.close();
+      save();
+      go("Mix", item.id);
+    } catch (e) {
+      report(e);
+      busy(false);
+    }
   };
 }
 function menu(id) {
@@ -1545,8 +1664,7 @@ async function action(code) {
     a = parts.join(":"),
     i = Number(a),
     p = list();
-  if (dialog.open && !["picture", "removeCover", "check"].includes(k))
-    dialog.close();
+  if (dialog.open && k !== "check") dialog.close();
   if (["play", "track"].includes(k) && isLegacy(a)) {
     const old = byId(a);
     mode = "Music";
@@ -1742,19 +1860,8 @@ async function action(code) {
       return editor(null, a);
     case "edit":
       return editor(p);
-    case "picture":
-      await pick(["png", "jpg", "jpeg", "webp"], false, async (f) => {
-        p.color = await cover(f, p.id);
-        invalidate(p.id);
-        toast("Cover updated");
-        dialog.close();
-      });
-      break;
-    case "removeCover":
-      await removeData(p.id);
-      delete p.color;
-      dialog.close();
-      break;
+    case "homeIcon":
+      return gallery("icon");
     case "append":
       return popup(
         "<h2>Add songs</h2>" +

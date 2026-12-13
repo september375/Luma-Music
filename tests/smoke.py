@@ -46,7 +46,11 @@ with sync_playwright() as pw, TemporaryDirectory() as directory:
     p.click('dialog .pill')
     click('close')
     click('edit')
-    upload('picture','src-tauri/icons/icon.png')
+    with p.expect_file_chooser() as fc:
+        p.click('#photo')
+    fc.value.set_files('src-tauri/icons/icon.png')
+    p.wait_for_selector('.cover-preview img[src]')
+    p.click('form button.primary')
     p.wait_for_selector('.mix img[src]')
     p.wait_for_timeout(500)
     p.reload()
@@ -57,6 +61,7 @@ with sync_playwright() as pw, TemporaryDirectory() as directory:
     p.wait_for_function("document.querySelector('.mix img')?.naturalWidth===640")
     assert p.locator('.row').count()==1
     click('nav:10')
+    assert not p.locator('[data-do=homeIcon]').count()
     click('theme:Light')
     p.wait_for_timeout(450)
     p.reload()

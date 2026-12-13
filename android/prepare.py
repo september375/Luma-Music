@@ -118,3 +118,13 @@ if "private val audioEngine" not in source:
     if "audioEngine.attach(webView)" not in source:
         raise RuntimeError("Missing Android audio attachment")
     activity.write_text(source)
+
+# Register the Android photo picker before the activity starts.
+shutil.copyfile(Path(__file__).with_name("Gallery.kt"), activity.with_name("Gallery.kt"))
+source = activity.read_text()
+if "private val galleryBridge" not in source:
+    source = source.replace(marker, marker + "\n  private val galleryBridge = Gallery(this)", 1)
+    source = source.replace("audioEngine.attach(webView)", "audioEngine.attach(webView)\n    galleryBridge.attach(webView)", 1)
+    if "galleryBridge.attach(webView)" not in source:
+        raise RuntimeError("Missing Android gallery attachment")
+    activity.write_text(source)
