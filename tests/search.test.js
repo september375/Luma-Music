@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rank, normalize, durationLabel, cleanTitle } from "../ui/search.js";
+import { rank, normalize } from "../ui/search.js";
 const library = [
   { title: "Déjà vu (live)", artist: "Test", album: "Archive" },
   { title: "Déjà vu", artist: "Test", album: "Collection" },
@@ -17,9 +17,4 @@ test("keep non-Latin vowels intact", () => {
 test("one typo in longer terms, no short fuzzy guesses", () => {
   assert.equal(rank(library, "colleciton")[0], library[1]);
   assert.equal(rank(library, "vx").length, 0);
-});
-test("duration and encoded API text", () => {
-  assert.equal(durationLabel("PT3M4S"), "3:04");
-  assert.equal(durationLabel("PT1H3S"), "1:00:03");
-  assert.equal(cleanTitle("a &amp; b &#39;"), "a & b '");
 });

@@ -1,5 +1,5 @@
 import { artwork, browseMusic, isMusicId } from "./audius.js";
-import { rank, normalize, cleanTitle, durationLabel } from "./search.js";
+import { rank, normalize } from "./search.js";
 import { onBackButtonPress, exit } from "@tauri-apps/api/app";
 import {
   House,
@@ -32,7 +32,6 @@ import {
   Square,
   Music2,
   FileAudio,
-  ArrowUpRight,
   Trash2,
   ArrowUp,
   ArrowDown,
@@ -50,7 +49,6 @@ import {
 } from "lucide";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import {
-  call,
   native,
   load,
   persist,
@@ -59,7 +57,6 @@ import {
   media,
   pick,
   exportList,
-  youtube,
 } from "./platform.js";
 import { clock, move, lrc, shuffle, playlist } from "./model.js";
 import { Player } from "./audio.js";
@@ -137,8 +134,6 @@ const defaults = () => ({
   collapsed: false,
   eq: [0, 0, 0, 0, 0],
   fade: 0,
-  region: "IN",
-  limit: 64,
 });
 let s = {
   tracks: [],
@@ -337,7 +332,7 @@ function go(v, a = "", push = true) {
   if (v === "Search" && !phrase()) search.focus();
   if (
     v === "Discover" ||
-    v === "Channel" ||
+    v === "Artist" ||
     v === "Playlist" ||
     (v === "Search" && search.value.trim())
   )
@@ -352,7 +347,7 @@ function back() {
 }
 function art(t, large = false) {
   if (!t) return '<img class="logo" src="logo.svg" alt="">';
-  if (isMusicId(t.id)) {
+  if (isMusicId(t.id) || t.kind === "Artist" || t.kind === "Playlist") {
     const src = artwork(large && !s.pref.fast ? t.cover || t.art : t.art);
     return `<span class="art">${icon(Music2)}${src ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">` : ""}</span>`;
   }
@@ -386,10 +381,7 @@ async function loadArt(img) {
   try {
     let task = urls.get(k);
     if (task) urls.delete(k);
-    else
-      task = k.startsWith("https://")
-        ? call("art", { path: k, limit: s.pref.limit })
-        : media(k).then((b) => (b ? URL.createObjectURL(b) : ""));
+    else task = media(k).then((b) => (b ? URL.createObjectURL(b) : ""));
     urls.set(k, task);
     if (urls.size > (s.pref.fast ? 40 : 72)) {
       const first = urls.keys().next().value;
@@ -621,9 +613,7 @@ function trackTable(tracks) {
     )
   );
 }
-let typingFrame = 0,
-  inFlight = false,
-  detailJobs = 0;
+let typingFrame = 0;
 const recentQueries = [],
   pagesCache = new Map();
 function phrase() {
@@ -635,8 +625,6 @@ function stopQuery() {
   clearTimeout(debounce);
   cancelAnimationFrame(typingFrame);
   generation++;
-  if (native && (inFlight || detailJobs)) call("cancel").catch(() => {});
-  inFlight = false;
 }
 function searchBody() {
   const q = phrase();
@@ -686,61 +674,42 @@ function online() {
   if (view === "Search")
     return (
       '<div class="actions filters">' +
-      ["Music", "Videos", "Artists", "Playlists", "Library"]
+      ["Music", "Artists", "Playlists", "Library"]
         .map((m) => pill("mode:" + m, null, m, mode === m ? "primary" : ""))
         .join("") +
       '</div><section id="matches">' +
       searchBody() +
       "</section>"
     );
-  return (
-    (view === "Channel" ? pill("channel", ArrowUpRight, "Open channel") : "") +
-    '<section id="remoteResults">' +
-    resultsBody() +
-    "</section>"
-  );
-}
-function videoResults() {
-  const head =
-    "<h2>YouTube · " +
-    {
-      Discover: "Trending music",
-      Channel: "Channel playlists",
-      Playlist: "Playlist videos",
-      Search: mode,
-    }[view] +
-    "</h2>";
-  return (
-    head +
-    grid(
-      remote.map((t, i) =>
-        card(
-          {
-            ...t,
-            title: cleanTitle(t.title),
-            artist: [cleanTitle(t.artist), durationLabel(t.duration)]
-              .filter(Boolean)
-              .join(" · "),
-          },
-          "remote:" + i,
-        ),
-      ),
-    )
-  );
+  return '<section id="remoteResults">' + resultsBody() + "</section>";
 }
 function resultsBody() {
-  const music = view === "Discover" || (view === "Search" && mode === "Music");
+  const music = view !== "Search" || mode === "Music";
   const html = music
     ? "<h2>Audius · " +
       (view === "Discover" ? "Trending music" : "Songs") +
       "</h2>" +
+      (remote.length && ["Playlist", "Artist"].includes(view)
+        ? '<div class="actions">' +
+          pill(
+            "remote:0",
+            Play,
+            next ? "Play loaded songs" : "Play all",
+            "primary",
+          ) +
+          pill("saveMix", ListMusic, "Save loaded songs") +
+          "</div>"
+        : "") +
       remote
         .map(
           (t, i) =>
             `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
         )
         .join("")
-    : videoResults();
+    : "<h2>Audius · " +
+      esc(mode) +
+      "</h2>" +
+      grid(remote.map((t, i) => card(t, "remote:" + i)));
   if (problem)
     return (
       html +
@@ -798,44 +767,15 @@ function typeSearch(immediate = false) {
     else debounce = setTimeout(() => query(), 400);
   }
 }
-async function fillDurations(items) {
-  const ids = items
-    .filter(
-      (t) => t.kind === "Video" && !t.duration && /^[\w-]{11}$/.test(t.id),
-    )
-    .map((t) => t.id);
-  if (!native || !ids.length) return;
-  detailJobs++;
-  try {
-    const times = await call("durations", { ids, limit: s.pref.limit });
-    for (const t of items) {
-      if (!times?.[t.id]) continue;
-      t.duration = times[t.id];
-      const i = remote.indexOf(t);
-      if (i < 0) continue;
-      const node = $('[data-do="remote:' + i + '"] .label small');
-      if (node)
-        node.textContent = [cleanTitle(t.artist), durationLabel(t.duration)]
-          .filter(Boolean)
-          .join(" · ");
-    }
-  } catch {
-    /* Supplemental metadata must never hide playable results. */
-  } finally {
-    detailJobs--;
-  }
-}
 async function query(more = false) {
   const isSearch = view === "Search";
-  const q = isSearch ? phrase() : arg;
+  const q = isSearch ? phrase() : arg?.id || "";
   if (isSearch && (!q || mode === "Library")) return;
   const gen = ++generation;
   const params = {
     mode: view === "Discover" ? "Music" : isSearch ? mode : view,
     q,
     page: more ? next || "" : "",
-    region: s.pref.region,
-    limit: s.pref.limit,
   };
   const key = JSON.stringify(params);
   const cached = pagesCache.get(key);
@@ -851,16 +791,11 @@ async function query(more = false) {
     let data;
     if (cached && cached.expires > Date.now()) data = cached.data;
     else {
-      if (params.mode === "Music") {
-        musicRequest = new AbortController();
-        data = await browseMusic(params, musicRequest);
-      } else {
-        inFlight = true;
-        data = await call("browse", params);
-      }
+      musicRequest = new AbortController();
+      data = await browseMusic(params, musicRequest);
       if (gen !== generation) return;
       pagesCache.set(key, { data, expires: Date.now() + 300000 });
-      if (pagesCache.size > 20)
+      if (pagesCache.size > (s.pref.fast ? 6 : 20))
         pagesCache.delete(pagesCache.keys().next().value);
     }
     if (gen !== generation) return;
@@ -870,7 +805,7 @@ async function query(more = false) {
       recentQueries.unshift(q);
       recentQueries.length = Math.min(recentQueries.length, 6);
     }
-    if (params.mode === "Music") {
+    if (["Music", "Artist", "Playlist"].includes(params.mode)) {
       // Discard unreferenced results when replacing a search.
       const keep = referencedIds();
       for (const t of remote) keep.add(t.id);
@@ -878,21 +813,25 @@ async function query(more = false) {
         if (isMusicId(id) && !keep.has(id)) local.delete(id);
       for (const t of data.items) if (!local.has(t.id)) local.set(t.id, t);
     }
+    const previousCount = remote.length;
     const seen = new Set(remote.map((t) => t.id));
     for (const item of data.items)
       if (!seen.has(item.id)) {
         seen.add(item.id);
         remote.push(item);
       }
-    next = data.next;
-    if (params.mode === "Videos" || params.mode === "Playlist")
-      fillDurations(data.items);
+    next =
+      more &&
+      remote.length &&
+      data.items.length &&
+      remote.length === previousCount
+        ? ""
+        : data.next;
   } catch (e) {
     if (gen === generation) problem = String(e);
   } finally {
     if (gen === generation) {
       busy = false;
-      inFlight = false;
       renderRemote();
     }
   }
@@ -900,8 +839,9 @@ async function query(more = false) {
 function draw() {
   collection = [];
   if (view === "Lyrics") activeLine = -1;
-  const title =
-    view === "Mix"
+  const title = ["Artist", "Playlist"].includes(view)
+    ? arg.title
+    : view === "Mix"
       ? list()?.name
       : view === "album" || view === "artist"
         ? arg
@@ -910,7 +850,7 @@ function draw() {
     (view === "Now Playing" ? "" : "<h1>" + esc(title) + "</h1>") +
     (view === "Home"
       ? home()
-      : ["Discover", "Search", "Playlist", "Channel"].includes(view)
+      : ["Discover", "Search", "Playlist", "Artist"].includes(view)
         ? online()
         : view === "Settings"
           ? settings()
@@ -1055,10 +995,9 @@ function settings() {
   return `<section class="panel"><h2>Appearance</h2><div class="actions">${["Glass", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
 ${field("fast", "Performance mode") + field("compact", "Compact player") + field("auto", "Match playing artwork") + field("accent", "Accent colour", "color") + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
-<h2>Playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
+<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
 ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
-<h2>Discovery</h2><label>Country code<input value="${esc(p.region)}" id="region" maxlength="2"></label>
-${field("limit", "Online cache · MiB", "number", 8, 512)}
+<h2>Audius</h2>
 <div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults")}</div></section>`;
 }
 function popup(html) {
@@ -1121,44 +1060,6 @@ async function removeData(id) {
   invalidate(id);
   await Promise.all([144, 640].map((w) => media(id + ":" + w, null)));
 }
-async function showYouTube(track) {
-  const id = track.id;
-  if (!/^[A-Za-z0-9_-]{11}$/.test(id))
-    return toast("Invalid YouTube video ID.");
-  player.pause();
-  dialog.classList.add("watch-video");
-  popup(`<div class="player-head">${label(track)}</div><div class="video-slot"></div>
-  <div class="player-help"><small>If playback is blocked, try YouTube directly.</small>
-  ${pill("external:" + id, ArrowUpRight, "Open in YouTube")}</div>`);
-  const slot = dialog.querySelector(".video-slot");
-  const frame = document.createElement("iframe");
-  frame.title = "YouTube · " + track.title;
-  frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
-  frame.allowFullscreen = true;
-  frame.referrerPolicy = "strict-origin-when-cross-origin";
-  dialog.addEventListener(
-    "close",
-    () => {
-      frame.remove();
-      dialog.classList.remove("watch-video");
-    },
-    { once: true },
-  );
-  try {
-    const src =
-      native && location.protocol === "tauri:"
-        ? await call("player_shell", { id })
-        : "https://www.youtube.com/embed/" +
-          id +
-          "?autoplay=1&playsinline=1&controls=1";
-    if (!dialog.open || !slot.isConnected) return;
-    frame.src = src;
-    slot.append(frame);
-  } catch {
-    slot.textContent = "Could not start the in-app player.";
-  }
-}
-
 async function action(code) {
   const [k, ...parts] = code.split(":"),
     a = parts.join(":"),
@@ -1197,26 +1098,28 @@ async function action(code) {
       return draw();
     case "more":
       return query(true);
+    case "saveMix": {
+      if (!["Artist", "Playlist"].includes(view) || !remote.length) return;
+      const mix = {
+        id: crypto.randomUUID(),
+        name: arg.title,
+        description: "Audius · " + arg.artist,
+        ids: remote.map((t) => t.id),
+      };
+      s.lists.unshift(mix);
+      save();
+      return go("Mix", mix.id);
+    }
     case "remote": {
       if (remote[i]?.kind === "Music") {
         s.queue = remote.map((t) => t.id);
         s.random = false;
         return player.play(remote[i].id);
       }
-      const t = {
-        ...remote[i],
-        title: cleanTitle(remote[i].title),
-        artist: cleanTitle(remote[i].artist),
-      };
-      if (t.kind === "Video") {
-        return showYouTube(t);
-      }
-      return go(t.kind, t.id);
+      const item = remote[i];
+      if (item) return go(item.kind, item);
+      return;
     }
-    case "external":
-      return youtube(a);
-    case "channel":
-      return youtube(arg, true);
     case "album":
     case "artist":
       return go(k, a);
@@ -1440,8 +1343,6 @@ async function action(code) {
       break;
     case "clear":
       pagesCache.clear();
-      if (native) await call("clear");
-      for (const k of urls.keys()) if (k.startsWith("https:")) urls.delete(k);
       toast("Online cache cleared");
       break;
     case "reset":
@@ -1545,10 +1446,6 @@ document.oninput = (e) => {
 };
 document.onchange = (e) => {
   const el = e.target;
-  if (el.id === "region")
-    el.value = s.pref.region = /^[a-z]{2}$/i.test(el.value)
-      ? el.value.toUpperCase()
-      : s.pref.region;
   if (el === search || el.id === "filter") return;
   if (el.type === "number")
     el.value = s.pref[el.dataset.pref] = Math.min(
@@ -1649,10 +1546,8 @@ async function startApp() {
       ["glass", 20, 95],
       ["blur", 0, 46],
       ["fade", 0, 10],
-      ["limit", 8, 512],
     ])
       if (pref[k] < min || pref[k] > max) pref[k] = defaults()[k];
-    if (!/^[A-Z]{2}$/.test(pref.region)) pref.region = "IN";
     if (typeof v.volume !== "number" || v.volume < 0 || v.volume > 1)
       v.volume = 0.75;
     if (

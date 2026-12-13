@@ -906,47 +906,6 @@ input::placeholder {
   color: var(--sub);
   opacity: 0.86;
 }
-dialog.watch-video {
-  width: min(900px, 96vw);
-  max-width: 96vw;
-  max-height: 95vh;
-  padding: 14px;
-  overflow: auto;
-}
-.watch-video .player-head {
-  margin: -39px 48px 14px 4px;
-  min-height: 39px;
-}
-.watch-video .video-slot {
-  background: #000;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16/9;
-  min-height: 200px;
-  min-width: 200px;
-  width: 100%;
-  color: white;
-}
-.video-slot iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  min-height: 200px;
-}
-.player-help {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 14px 0 0;
-}
-@media (max-height: 500px) {
-  dialog.watch-video {
-    width: min(96vw, calc((100vh - 82px) * 1.777 + 30px));
-  }
-}
 /* Glass surfaces. Static highlights stay visible in software mode. */
 body[data-theme="Glass"] {
   --ink: #fffaff;
@@ -1136,7 +1095,7 @@ body.fast #aura:after {
   overflow-wrap: anywhere;
 }
 #remoteResults .card .art {
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 1;
   border-radius: 15px;
 }
 #remoteResults .card img {

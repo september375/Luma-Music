@@ -1,61 +1,82 @@
-"""Exercise search, fallback and paging through a controlled Tauri bridge."""
+"""Mobile search, paging, collections, failure recovery and local-only mode."""
 from functools import partial
-from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from threading import Thread
+from urllib.parse import parse_qs, urlsplit
 import os
 from playwright.sync_api import sync_playwright
-server=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory='dist'))
-Thread(target=server.serve_forever,daemon=True).start()
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory='dist'))
+Thread(target=server.serve_forever, daemon=True).start()
+requests = []
+headers = {'Access-Control-Allow-Origin': '*'}
+track = dict(id='abc', title='Demo', duration=125, is_streamable=True, access={'stream': True})
+
+def respond(route):
+    url = urlsplit(route.request.url)
+    query = parse_qs(url.query)
+    path = url.path
+    requests.append(path)
+    if query.get('query') == ['error']:
+        return route.fulfill(status=429, headers=headers, json={})
+    if path.endswith('/tracks/search'):
+        data = [track] * 20 if query['offset'] == ['0'] else [track, dict(track, id='xyz')]
+    elif path.endswith('/users/search'):
+        data = [dict(id='ABC', name='DJ Demo', handle='demo')]
+    elif path.endswith('/playlists/search'):
+        data = [dict(id='XYZ', playlist_name='Sunday', user={'name': 'DJ Demo'})]
+    elif path in ['/v1/users/ABC/tracks', '/v1/playlists/XYZ/tracks']:
+        data = [dict(track, title='From collection')]
+    else:
+        raise AssertionError(path)
+    route.fulfill(json={'data': data}, headers=headers)
+
 with sync_playwright() as pw:
-    b=pw.chromium.launch(executable_path=os.getenv('BROWSER'),args=['--disable-gpu'])
-    p=b.new_page(viewport={'width':390,'height':844})
-    errors=[]
-    p.on('pageerror',lambda e:errors.append(str(e)))
-    p.set_default_timeout(3500)
-    p.add_init_script("""window.isTauri=true;window.sent=[];window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
-       if(cmd==='library')return JSON.stringify({tracks:[{id:'abc',title:'Déjà vu',album:'Collection',artist:'Test'}]});
-       if(cmd==='durations'){await new Promise(r=>setTimeout(r,250));return {abcdefghijk:'PT2M5S'}}
-       if(cmd!=='browse')return;
-       sent.push(args.q);
-       if(args.q==='slow')await new Promise(r=>setTimeout(r,900));
-       if(args.q==='error')throw Error('Quota test');
-       const row={kind:'Video',id:'abcdefghijk',title:args.q+' &amp; result',artist:'Test'};
-       return {items:args.page?[row,{...row,id:'12345678901'}]:[row],next:args.page?null:'more'}
-    }}""")
-    p.goto('http://127.0.0.1:'+str(server.server_port))
-    p.locator('[data-do="nav:2"]:visible').first.click()
-    p.click('[data-do="mode:Videos"]')
-    search=p.locator('#search')
-    search.fill('slow')
-    p.wait_for_function('sent.length===1')
+    browser = pw.chromium.launch(executable_path=os.getenv('BROWSER'), args=['--disable-gpu'])
+    p = browser.new_page(viewport={'width': 390, 'height': 844})
+    errors = []
+    p.on('pageerror', lambda e: errors.append(str(e)))
+    p.set_default_timeout(5000)
+    p.route('https://api.audius.co/**', respond)
+    p.add_init_script("""if (!localStorage.luma) localStorage.luma=JSON.stringify({
+      tracks:[{id:'abc',title:'Déjà vu',album:'Collection',artist:'Test'}]})""")
+    p.goto('http://127.0.0.1:' + str(server.server_port))
+    search = p.locator('#search')
     search.fill('deja')
     search.press('Enter')
-    p.wait_for_selector('.row')
-    p.wait_for_selector('.card')
-    assert p.locator('.card b').first.inner_text()=='deja & result'
-    p.wait_for_timeout(1050)
-    assert '2:05' in p.locator('.card').inner_text()
-    assert 'slow' not in p.locator('.card').inner_text()
+    p.wait_for_selector('#remoteResults .row')
+    assert '2:05' in p.locator('#remoteResults .row').text_content()
     p.click('[data-do=more]')
-    p.wait_for_function('document.querySelectorAll(".card").length===2')
+    p.wait_for_function('document.querySelectorAll("#remoteResults .row").length===2')
     search.fill('error')
     search.press('Enter')
-    p.wait_for_selector('.empty')
-    assert 'Quota test' in p.locator('.empty').inner_text()
+    p.wait_for_selector('#remoteResults .empty')
+    assert '429' in p.locator('#remoteResults .empty').inner_text()
     search.fill('deja')
     search.press('Enter')
-    p.wait_for_selector('.card')
-    assert p.evaluate('sent')==['slow','deja','deja','error']
+    p.wait_for_selector('#remoteResults .row')
+    for mode, title in [('Artists', 'DJ Demo'), ('Playlists', 'Sunday')]:
+        p.click('[data-do="mode:' + mode + '"]')
+        p.click('#remoteResults .card')
+        p.wait_for_selector('#remoteResults .row')
+        assert p.locator('article h1').inner_text() == title
+        assert 'From collection' in p.locator('#remoteResults .row').text_content()
+        if mode == 'Artists':
+            p.click('#back button')
+    p.click('[data-do=saveMix]')
+    p.wait_for_selector('[data-do="track:aud_abc"]')
+    p.reload()
+    p.wait_for_selector('.hero')
+    assert p.evaluate("JSON.parse(localStorage.luma).lists[0].ids") == ['aud_abc']
+    p.locator('[data-do="nav:2"]:visible').first.click()
     p.click('[data-do="mode:Library"]')
+    count = len(requests)
     search.fill('colleciton')
     p.wait_for_selector('.row')
     p.wait_for_timeout(550)
-    assert len(p.evaluate('sent'))==4
+    assert len(requests) == count
     assert p.evaluate("document.querySelector('article').scrollWidth<=document.querySelector('article').clientWidth")
-    search.fill('')
-    p.wait_for_selector('[data-do="recent:0"]')
-    p.click('[data-do="forgetSearch"]')
     assert not errors, errors
-    print('Search UI test passed')
-    b.close()
+    print('Search and Audius collections passed')
+    browser.close()
 server.shutdown()

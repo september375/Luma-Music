@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost blob: https://api.audius.co; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: https:; script-src 'self'; frame-src https://www.youtube.com http://127.0.0.1:*"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost blob: https://api.audius.co; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: https:; script-src 'self'; frame-src 'none'"
     }
   },
   "bundle": {

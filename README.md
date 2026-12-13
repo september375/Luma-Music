@@ -1,6 +1,6 @@
 # Luma Music
 
-A music player for Audius streams and local files with optional YouTube discovery. The native shell uses Tauri 2. Rust handles SQLite persistence, HTTP, cache management, API credentials, cancellation and fallback audio decoding. The custom HTML/CSS interface runs in the OS WebView. JavaScript manages the queue, playlist interactions, audio graph and view state. There is no Electron or bundled browser. The interface uses the system WebView instead of Slint widgets.
+Luma plays public Audius tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. Streaming and search run inside the system WebView.
 
 **Source release for testing.** Desktop and Android builds have not been compiled or run by the author of this package. Review the verification section before distributing.
 
@@ -10,26 +10,24 @@ A music player for Audius streams and local files with optional YouTube discover
 
 ## Updating an existing Luma repository
 
-Extract the ZIP and merge its contents into the project root. Keep the existing app identifier and signing key to preserve local app data. The Android workflow must be at .github/workflows/android.yml. Check that GitHub shows the new Configure Android SDK and NDK step. Launch a fresh run on the updated branch. Re-running an old failed job uses its original workflow revision.
+Use the full source archive in a clean directory, or apply the update patch to the matching revision. Keep the app identifier and signing key to retain local data. Start a fresh workflow run after updating.
 
 The updated workflow uses the SDK manager provided by the GitHub Ubuntu 24.04 runner. It skips installed packages, avoids the obsolete tools package and verifies the APK signature and native ABI. The Tauri CLI from package-lock.json generated compileSdk 37 and targetSdk 37. The release checkbox requires your signing secrets. Leave it unchecked for test builds.
 
 ## Search and glass updates
 
-- Local titles, artists and albums match in any word order. Search handles Latin accents, common typos and transpositions in longer words. Playlist names and playlist contents are searchable. Library mode never submits a YouTube query. The last six successful online queries are available in the current session and can be cleared on the blank search screen.
-- YouTube search keeps API relevance order and requests embeddable music videos. Durations arrive separately. Results are deduplicated by ID. A small memory cache complements SQLite. Deferred rendering combines rapid input, and image loads run in small batches.
+- Local titles, artists and albums match in any word order. Search handles Latin accents, common typos and transpositions in longer words. Playlist names and playlist contents are searchable. Library mode keeps searches on the device. The last six successful online queries are available in the current session and can be cleared on the blank search screen.
+- Music, Artists and Playlists search Audius. Open an artist or playlist to play its tracks. Load more before saving a larger collection. Save loaded songs creates a local playlist of streaming references that still need internet access.
 - Glass mode uses the OS WebView backdrop filter where available, plus a simulated reflective rim, highlights and a four-by-four colour field from the current local cover. It does not use proprietary Apple components. Performance mode skips the live filter and colour field. Dark and Light remain available in Settings.
 - Playback position checkpoints use a small WebView local storage entry. Cover and track data retain the existing format.
 
 ## Build on GitHub
 
 1. Extract the archive. Commit the contents of Luma-Music at the repository root. Include the hidden .github/workflows directory and both lockfiles. Uploading the ZIP alone will not register workflows.
-2. For optional YouTube features, open [Google Cloud Console](https://console.cloud.google.com/), create or select a project, enable **YouTube Data API v3** in APIs & Services → Library and create a key under Credentials. Edit the key, select **Restrict key**, choose only YouTube Data API v3 and save. Configure quota alerts. Test any additional application restrictions with your distribution.
-3. In GitHub open Settings → Secrets and variables → Actions → New repository secret. Use the exact name **YOUTUBE_API_KEY**. The workflows inject it during the build. Users of that build need no setup. No secret means local playback remains available and a discovery cache miss explains how to configure the build.
-4. From Actions on the default branch select **Luma windows**, **Luma linux** or **Luma android** and choose Run workflow. Each manual run uploads artifacts under the run summary. Windows and Linux also run Rust library tests. No workflow publishes a release.
-5. Android runs separate aarch64 and armv7 jobs. Leave the release box unchecked for debug-signed test APKs. For release builds supply ANDROID_KEYSTORE_BASE64 (base64 of a dedicated keystore), ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD as Actions secrets. Check release to align, sign and verify the APKs. Back up your private signing key. Debug signatures can differ across runners. Changing signatures may require uninstalling the old app, erasing local data.
+2. No music API secret is required for public catalog searches and playback.
+3. From Actions on the default branch select **Luma windows**, **Luma linux** or **Luma android** and choose Run workflow. Each manual run uploads artifacts under the run summary. Windows and Linux also run Rust library tests. No workflow publishes a release.
+4. Android runs separate aarch64 and armv7 jobs. Leave the release box unchecked for debug-signed test APKs. For release builds supply ANDROID_KEYSTORE_BASE64 (base64 of a dedicated keystore), ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD as Actions secrets. Check release to align, sign and verify the APKs. Back up your private signing key. Debug signatures can differ across runners. Changing signatures may require uninstalling the old app, erasing local data.
 
-**Credential exposure.** Rust checks the runtime YOUTUBE_API_KEY first and falls back to option_env! at compile time. A compiled key can be recovered from an executable or APK. GitHub Secrets protects source history, not the distributed key. The app sends it in a Google API header, excludes it from cache keys and does not print HTTP errors or keys. Never paste a key in source, an issue, build output or a screenshot. The local environment is a plaintext configuration option. For a widely distributed app consider moving authenticated requests to your own rate-limited server. No proxy or credential vault is included.
 
 ## Local builds
 
@@ -45,7 +43,7 @@ npm test
 npm run tauri -- build --no-bundle
 ```
 
-The executable is src-tauri/target/release/luma-music.exe. Place windows/Software.cmd beside it for the optional WebView2 GPU-disabled launcher. App data remains in the user profile. A portable executable still requires WebView2. For local key testing set the process environment before launching or building, e.g. $env:YOUTUBE_API_KEY = Read-Host -MaskInput on PowerShell 7. Remove it with Remove-Item Env:YOUTUBE_API_KEY afterwards.
+The executable is src-tauri/target/release/luma-music.exe. Place windows/Software.cmd beside it for the optional WebView2 GPU-disabled launcher. App data remains in the user profile. A portable executable still requires WebView2.
 
 ### MX Linux Xfce, Debian and Ubuntu x64
 
@@ -59,7 +57,7 @@ npm test
 npm run tauri -- build --no-bundle
 ```
 
-For optional runtime configuration in Bash, run `read -rs YOUTUBE_API_KEY && export YOUTUBE_API_KEY` before launching. Use `unset YOUTUBE_API_KEY` when done. To develop use `npm run tauri -- dev`. For Cargo only, first run `npm run ui`, then `cargo build --release --locked --manifest-path src-tauri/Cargo.toml`.
+To develop use `npm run tauri -- dev`. For Cargo only, first run `npm run ui`, then `cargo build --release --locked --manifest-path src-tauri/Cargo.toml`.
 
 Extract the CI archive and run ./launch or ./launch --software from its Luma directory. The archive relies on system GTK, WebKitGTK, GStreamer codecs and a compatible glibc. Older distributions may require a local build. GTK chooses X11 or Wayland. If necessary try GDK_BACKEND=x11 under X11 or XWayland. To register the desktop entry from the extracted folder with ~/.local/bin in PATH, run
 
@@ -100,24 +98,14 @@ Discover shows trending tracks from [Audius](https://docs.audius.co/). Search de
 
 Tap a song to stream it in Luma and queue the current results. Likes, playlists and recent plays store track metadata locally. Audio and artwork load from Audius content nodes over HTTPS. Gated songs are excluded. EQ, crossfade and M3U8 export apply to local files only.
 
-## YouTube scope
+Search results stay in memory for five minutes, up to 20 pages or six in performance mode. Clearing the online cache removes those pages. No account sign-in, remote playlist sync or offline stream downloads are included.
 
-The Videos, Artists and Playlists search tabs use the music video category, public channels or playlists. Channels can include non-artists. A channel opens its public playlists and a link to YouTube. Selecting a video pauses local audio and opens the official embedded YouTube player in Luma. Press Play if autoplay is blocked. Close the player to stop it. Open in YouTube is an explicit fallback for restrictions or error 153. Linux uses a one-request loopback page to give WebKit an HTTP referrer. The app does not download streams, strip ads, bypass restrictions or control external playback.
+## Verification
 
-There is no unofficial YouTube Music client. Unofficial interfaces can change and may impose additional terms. This project has no private account access, personalized recommendations, guaranteed album catalog, synchronized YouTube history or audio-only YouTube playback. On the Videos, Artists and Playlists tabs search text goes to Google after a 400 ms pause or when you press Enter. Single-character queries require Enter while typing. Select Library before typing to search only this device. Search consumes quota. The client caches successful metadata for 30 minutes and images for seven days, with a configurable combined payload budget. Expired entries are excluded and pruned on writes. The physical SQLite file may remain larger until cache clearing. Online status reflects the OS network hint. Retry temporary errors later. For a quota error wait for reset. For denied access verify the service, key restriction and rebuild after changing a secret.
-
-Review [search.list](https://developers.google.com/youtube/v3/docs/search/list), [videos.list](https://developers.google.com/youtube/v3/docs/videos/list), [YouTube terms](https://www.youtube.com/t/terms), [Google privacy policy](https://policies.google.com/privacy) and [developer policies](https://developers.google.com/youtube/terms/developer-policies) before public distribution. No compliance review has been completed.
-
-## Verification and gaps
-
-- All workflows passed actionlint. Ran python tests/android_setup.py with PyYAML and simulated SDK package lists. Tauri Android project generation and android/prepare.py ran using a temporary NDK version fixture. This checks the template and manifest only. No Android toolchain compilation or real SDK installation was performed.
+Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/audius.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
 - Ran tests/search_ui.py and tests/embed.py with a simulated Tauri bridge and simulated network data. These check stale responses, failure recovery, pagination, cache reuse, offline-only search and embedded-player behaviour. Use Python Playwright with Chromium installed and run each script after npm run ui.
-
-- Ran npm test, including the UI bundle and eight model and search tests. Checked Cargo dependency resolution, rustfmt syntax, Tauri config schema and YAML parsing. Rust tests in src-tauri/src are supplied for CI.
-- Ran tests/smoke.py with GPU acceleration disabled in headless Chromium at 1190×780 and 390×844. It generates a temporary tone, checks playback progress, playlist persistence, a 640 px saved cover, Light theme after reload, offline playback and the discovery error screen. This harness substitutes browser storage and file input for native IPC. To repeat, install Python Playwright and ffmpeg, run python -m playwright install chromium, npm run ui and python tests/smoke.py.
-- The local benchmark took a median 72.1 ms in the previous player build and 27.0 ms here. This measures a burst of 11 input events through first layout in Chromium with the GPU disabled using 2,500 synthetic track records at 1280×1024. Each run used one warm-up and seven measurements. This excludes network latency. Reproduce with python tests/benchmark.py /path/to/previous/dist dist after npm run ui. For a hardware benchmark record five cold launches, idle CPU and working set after 60 seconds, playback CPU and peak memory with identical files in both performance modes. No target-machine CPU, RAM or frame-rate figures have been measured.
-- Unverified items include native compilation, Actions, APK signing and installation, live key/invalid-key/quota handling, Rust IPC and SQLite, Symphonia, native dialogs, Media Session integration, Android back events, crossfade quality, EQ, LRC timing, OS renderer fallback and older drivers.
-- There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline YouTube playback or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
+Test the APK on a physical device before distributing it. Public tracks can change or become unavailable. Audio output and media controls depend on WebView support.
+- There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline streaming or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
 
 ## Contributing
 

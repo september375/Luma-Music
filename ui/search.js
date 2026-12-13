@@ -66,20 +66,3 @@ export function rank(tracks, query) {
   }
   return hits.sort((a, b) => b.score - a.score).map((x) => x.t);
 }
-export function cleanTitle(text) {
-  const refs = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
-  return String(text ?? "").replace(
-    /&(amp|quot|apos|lt|gt|nbsp|#\d+|#x[\da-fA-F]+);/g,
-    (full, k) => {
-      if (k[0] !== "#") return refs[k];
-      const n = Number(k.slice(1).replace(/^x/, "0x"));
-      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : full;
-    },
-  );
-}
-export function durationLabel(d) {
-  const parts = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d || "");
-  if (!parts || d === "PT0S") return "";
-  const [, h, m = "0", s = "0"] = parts;
-  return (h ? h + ":" + m.padStart(2, "0") : m) + ":" + s.padStart(2, "0");
-}

@@ -1,0 +1,2839 @@
+diff --git a/.github/workflows/android.yml b/.github/workflows/android.yml
+index 8f47ac0..655b693 100644
+--- a/.github/workflows/android.yml
++++ b/.github/workflows/android.yml
+@@ -63,7 +63,6 @@ jobs:
+       - run: python android/prepare.py
+       - name: Build APK
+         env:
+-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+           RELEASE: ${{ inputs.release }}
+           ABI: ${{ matrix.abi }}
+         shell: bash
+diff --git a/.github/workflows/linux.yml b/.github/workflows/linux.yml
+index e6288ea..20677aa 100644
+--- a/.github/workflows/linux.yml
++++ b/.github/workflows/linux.yml
+@@ -24,8 +24,6 @@ jobs:
+       - run: npm test
+       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+       - name: Build portable executable
+-        env:
+-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+         run: npm run tauri -- build --no-bundle
+       - run: |
+           mkdir Luma
+diff --git a/.github/workflows/windows.yml b/.github/workflows/windows.yml
+index 1ff6a55..b26b8c4 100644
+--- a/.github/workflows/windows.yml
++++ b/.github/workflows/windows.yml
+@@ -23,8 +23,6 @@ jobs:
+       - run: npm test
+       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+       - name: Build portable executable
+-        env:
+-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+         run: npm run tauri -- build --no-bundle
+       - run: |
+           New-Item -ItemType Directory portable
+diff --git a/README.md b/README.md
+index e22b237..eb1402c 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # Luma Music
+ 
+-A music player for Audius streams and local files with optional YouTube discovery. The native shell uses Tauri 2. Rust handles SQLite persistence, HTTP, cache management, API credentials, cancellation and fallback audio decoding. The custom HTML/CSS interface runs in the OS WebView. JavaScript manages the queue, playlist interactions, audio graph and view state. There is no Electron or bundled browser. The interface uses the system WebView instead of Slint widgets.
++Luma plays public Audius tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. Streaming and search run inside the system WebView.
+ 
+ **Source release for testing.** Desktop and Android builds have not been compiled or run by the author of this package. Review the verification section before distributing.
+ 
+@@ -10,26 +10,24 @@ A music player for Audius streams and local files with optional YouTube discover
+ 
+ ## Updating an existing Luma repository
+ 
+-Extract the ZIP and merge its contents into the project root. Keep the existing app identifier and signing key to preserve local app data. The Android workflow must be at .github/workflows/android.yml. Check that GitHub shows the new Configure Android SDK and NDK step. Launch a fresh run on the updated branch. Re-running an old failed job uses its original workflow revision.
++Use the full source archive in a clean directory, or apply the update patch to the matching revision. Keep the app identifier and signing key to retain local data. Start a fresh workflow run after updating.
+ 
+ The updated workflow uses the SDK manager provided by the GitHub Ubuntu 24.04 runner. It skips installed packages, avoids the obsolete tools package and verifies the APK signature and native ABI. The Tauri CLI from package-lock.json generated compileSdk 37 and targetSdk 37. The release checkbox requires your signing secrets. Leave it unchecked for test builds.
+ 
+ ## Search and glass updates
+ 
+-- Local titles, artists and albums match in any word order. Search handles Latin accents, common typos and transpositions in longer words. Playlist names and playlist contents are searchable. Library mode never submits a YouTube query. The last six successful online queries are available in the current session and can be cleared on the blank search screen.
+-- YouTube search keeps API relevance order and requests embeddable music videos. Durations arrive separately. Results are deduplicated by ID. A small memory cache complements SQLite. Deferred rendering combines rapid input, and image loads run in small batches.
++- Local titles, artists and albums match in any word order. Search handles Latin accents, common typos and transpositions in longer words. Playlist names and playlist contents are searchable. Library mode keeps searches on the device. The last six successful online queries are available in the current session and can be cleared on the blank search screen.
++- Music, Artists and Playlists search Audius. Open an artist or playlist to play its tracks. Load more before saving a larger collection. Save loaded songs creates a local playlist of streaming references that still need internet access.
+ - Glass mode uses the OS WebView backdrop filter where available, plus a simulated reflective rim, highlights and a four-by-four colour field from the current local cover. It does not use proprietary Apple components. Performance mode skips the live filter and colour field. Dark and Light remain available in Settings.
+ - Playback position checkpoints use a small WebView local storage entry. Cover and track data retain the existing format.
+ 
+ ## Build on GitHub
+ 
+ 1. Extract the archive. Commit the contents of Luma-Music at the repository root. Include the hidden .github/workflows directory and both lockfiles. Uploading the ZIP alone will not register workflows.
+-2. For optional YouTube features, open [Google Cloud Console](https://console.cloud.google.com/), create or select a project, enable **YouTube Data API v3** in APIs & Services → Library and create a key under Credentials. Edit the key, select **Restrict key**, choose only YouTube Data API v3 and save. Configure quota alerts. Test any additional application restrictions with your distribution.
+-3. In GitHub open Settings → Secrets and variables → Actions → New repository secret. Use the exact name **YOUTUBE_API_KEY**. The workflows inject it during the build. Users of that build need no setup. No secret means local playback remains available and a discovery cache miss explains how to configure the build.
+-4. From Actions on the default branch select **Luma windows**, **Luma linux** or **Luma android** and choose Run workflow. Each manual run uploads artifacts under the run summary. Windows and Linux also run Rust library tests. No workflow publishes a release.
+-5. Android runs separate aarch64 and armv7 jobs. Leave the release box unchecked for debug-signed test APKs. For release builds supply ANDROID_KEYSTORE_BASE64 (base64 of a dedicated keystore), ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD as Actions secrets. Check release to align, sign and verify the APKs. Back up your private signing key. Debug signatures can differ across runners. Changing signatures may require uninstalling the old app, erasing local data.
++2. No music API secret is required for public catalog searches and playback.
++3. From Actions on the default branch select **Luma windows**, **Luma linux** or **Luma android** and choose Run workflow. Each manual run uploads artifacts under the run summary. Windows and Linux also run Rust library tests. No workflow publishes a release.
++4. Android runs separate aarch64 and armv7 jobs. Leave the release box unchecked for debug-signed test APKs. For release builds supply ANDROID_KEYSTORE_BASE64 (base64 of a dedicated keystore), ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD as Actions secrets. Check release to align, sign and verify the APKs. Back up your private signing key. Debug signatures can differ across runners. Changing signatures may require uninstalling the old app, erasing local data.
+ 
+-**Credential exposure.** Rust checks the runtime YOUTUBE_API_KEY first and falls back to option_env! at compile time. A compiled key can be recovered from an executable or APK. GitHub Secrets protects source history, not the distributed key. The app sends it in a Google API header, excludes it from cache keys and does not print HTTP errors or keys. Never paste a key in source, an issue, build output or a screenshot. The local environment is a plaintext configuration option. For a widely distributed app consider moving authenticated requests to your own rate-limited server. No proxy or credential vault is included.
+ 
+ ## Local builds
+ 
+@@ -45,7 +43,7 @@ npm test
+ npm run tauri -- build --no-bundle
+ ```
+ 
+-The executable is src-tauri/target/release/luma-music.exe. Place windows/Software.cmd beside it for the optional WebView2 GPU-disabled launcher. App data remains in the user profile. A portable executable still requires WebView2. For local key testing set the process environment before launching or building, e.g. $env:YOUTUBE_API_KEY = Read-Host -MaskInput on PowerShell 7. Remove it with Remove-Item Env:YOUTUBE_API_KEY afterwards.
++The executable is src-tauri/target/release/luma-music.exe. Place windows/Software.cmd beside it for the optional WebView2 GPU-disabled launcher. App data remains in the user profile. A portable executable still requires WebView2.
+ 
+ ### MX Linux Xfce, Debian and Ubuntu x64
+ 
+@@ -59,7 +57,7 @@ npm test
+ npm run tauri -- build --no-bundle
+ ```
+ 
+-For optional runtime configuration in Bash, run `read -rs YOUTUBE_API_KEY && export YOUTUBE_API_KEY` before launching. Use `unset YOUTUBE_API_KEY` when done. To develop use `npm run tauri -- dev`. For Cargo only, first run `npm run ui`, then `cargo build --release --locked --manifest-path src-tauri/Cargo.toml`.
++To develop use `npm run tauri -- dev`. For Cargo only, first run `npm run ui`, then `cargo build --release --locked --manifest-path src-tauri/Cargo.toml`.
+ 
+ Extract the CI archive and run ./launch or ./launch --software from its Luma directory. The archive relies on system GTK, WebKitGTK, GStreamer codecs and a compatible glibc. Older distributions may require a local build. GTK chooses X11 or Wayland. If necessary try GDK_BACKEND=x11 under X11 or XWayland. To register the desktop entry from the extracted folder with ~/.local/bin in PATH, run
+ 
+@@ -100,24 +98,14 @@ Discover shows trending tracks from [Audius](https://docs.audius.co/). Search de
+ 
+ Tap a song to stream it in Luma and queue the current results. Likes, playlists and recent plays store track metadata locally. Audio and artwork load from Audius content nodes over HTTPS. Gated songs are excluded. EQ, crossfade and M3U8 export apply to local files only.
+ 
+-## YouTube scope
++Search results stay in memory for five minutes, up to 20 pages or six in performance mode. Clearing the online cache removes those pages. No account sign-in, remote playlist sync or offline stream downloads are included.
+ 
+-The Videos, Artists and Playlists search tabs use the music video category, public channels or playlists. Channels can include non-artists. A channel opens its public playlists and a link to YouTube. Selecting a video pauses local audio and opens the official embedded YouTube player in Luma. Press Play if autoplay is blocked. Close the player to stop it. Open in YouTube is an explicit fallback for restrictions or error 153. Linux uses a one-request loopback page to give WebKit an HTTP referrer. The app does not download streams, strip ads, bypass restrictions or control external playback.
++## Verification
+ 
+-There is no unofficial YouTube Music client. Unofficial interfaces can change and may impose additional terms. This project has no private account access, personalized recommendations, guaranteed album catalog, synchronized YouTube history or audio-only YouTube playback. On the Videos, Artists and Playlists tabs search text goes to Google after a 400 ms pause or when you press Enter. Single-character queries require Enter while typing. Select Library before typing to search only this device. Search consumes quota. The client caches successful metadata for 30 minutes and images for seven days, with a configurable combined payload budget. Expired entries are excluded and pruned on writes. The physical SQLite file may remain larger until cache clearing. Online status reflects the OS network hint. Retry temporary errors later. For a quota error wait for reset. For denied access verify the service, key restriction and rebuild after changing a secret.
+-
+-Review [search.list](https://developers.google.com/youtube/v3/docs/search/list), [videos.list](https://developers.google.com/youtube/v3/docs/videos/list), [YouTube terms](https://www.youtube.com/t/terms), [Google privacy policy](https://policies.google.com/privacy) and [developer policies](https://developers.google.com/youtube/terms/developer-policies) before public distribution. No compliance review has been completed.
+-
+-## Verification and gaps
+-
+-- All workflows passed actionlint. Ran python tests/android_setup.py with PyYAML and simulated SDK package lists. Tauri Android project generation and android/prepare.py ran using a temporary NDK version fixture. This checks the template and manifest only. No Android toolchain compilation or real SDK installation was performed.
++Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/audius.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
+ - Ran tests/search_ui.py and tests/embed.py with a simulated Tauri bridge and simulated network data. These check stale responses, failure recovery, pagination, cache reuse, offline-only search and embedded-player behaviour. Use Python Playwright with Chromium installed and run each script after npm run ui.
+-
+-- Ran npm test, including the UI bundle and eight model and search tests. Checked Cargo dependency resolution, rustfmt syntax, Tauri config schema and YAML parsing. Rust tests in src-tauri/src are supplied for CI.
+-- Ran tests/smoke.py with GPU acceleration disabled in headless Chromium at 1190×780 and 390×844. It generates a temporary tone, checks playback progress, playlist persistence, a 640 px saved cover, Light theme after reload, offline playback and the discovery error screen. This harness substitutes browser storage and file input for native IPC. To repeat, install Python Playwright and ffmpeg, run python -m playwright install chromium, npm run ui and python tests/smoke.py.
+-- The local benchmark took a median 72.1 ms in the previous player build and 27.0 ms here. This measures a burst of 11 input events through first layout in Chromium with the GPU disabled using 2,500 synthetic track records at 1280×1024. Each run used one warm-up and seven measurements. This excludes network latency. Reproduce with python tests/benchmark.py /path/to/previous/dist dist after npm run ui. For a hardware benchmark record five cold launches, idle CPU and working set after 60 seconds, playback CPU and peak memory with identical files in both performance modes. No target-machine CPU, RAM or frame-rate figures have been measured.
+-- Unverified items include native compilation, Actions, APK signing and installation, live key/invalid-key/quota handling, Rust IPC and SQLite, Symphonia, native dialogs, Media Session integration, Android back events, crossfade quality, EQ, LRC timing, OS renderer fallback and older drivers.
+-- There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline YouTube playback or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
++Test the APK on a physical device before distributing it. Public tracks can change or become unavailable. Audio output and media controls depend on WebView support.
++- There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline streaming or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
+ 
+ ## Contributing
+ 
+diff --git a/package-lock.json b/package-lock.json
+index 4e91eac..4b6f2e2 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -13,7 +13,6 @@
+         "@tauri-apps/cli": "^2.13.0",
+         "@tauri-apps/plugin-dialog": "^2.9.0",
+         "@tauri-apps/plugin-fs": "^2.8.0",
+-        "@tauri-apps/plugin-opener": "^2.7.3",
+         "esbuild": "^0.28.2",
+         "lucide": "^1.91.0",
+         "music-metadata": "^11.16.1",
+@@ -736,16 +735,6 @@
+         "@tauri-apps/api": "^2.13.0"
+       }
+     },
+-    "node_modules/@tauri-apps/plugin-opener": {
+-      "version": "2.7.3",
+-      "resolved": "https://registry.npmjs.org/@tauri-apps/plugin-opener/-/plugin-opener-2.7.3.tgz",
+-      "integrity": "sha512-Nm+v7vLBCDzYZxrmCJhpMgtPsPsKt5myMs7SMU/aBjPOmAFI1RrHfhMz7t5KlxjMOzRcelyNq1/j0pmC9SmBVA==",
+-      "dev": true,
+-      "license": "MIT OR Apache-2.0",
+-      "dependencies": {
+-        "@tauri-apps/api": "^2.12.0"
+-      }
+-    },
+     "node_modules/@tokenizer/inflate": {
+       "version": "0.4.1",
+       "resolved": "https://registry.npmjs.org/@tokenizer/inflate/-/inflate-0.4.1.tgz",
+diff --git a/package.json b/package.json
+index 7c520f4..ba0b6ff 100644
+--- a/package.json
++++ b/package.json
+@@ -16,7 +16,6 @@
+     "@tauri-apps/cli": "^2.13.0",
+     "@tauri-apps/plugin-dialog": "^2.9.0",
+     "@tauri-apps/plugin-fs": "^2.8.0",
+-    "@tauri-apps/plugin-opener": "^2.7.3",
+     "esbuild": "^0.28.2",
+     "lucide": "^1.91.0",
+     "music-metadata": "^11.16.1",
+diff --git a/src-tauri/Cargo.lock b/src-tauri/Cargo.lock
+index 9c157c7..1ff083b 100644
+--- a/src-tauri/Cargo.lock
++++ b/src-tauri/Cargo.lock
+@@ -53,18 +53,6 @@ version = "0.7.9"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+ 
+-[[package]]
+-name = "async-broadcast"
+-version = "0.7.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "435a87a52755b8f27fcf321ac4f04b2802e337c8c4872923137471ec39c37532"
+-dependencies = [
+- "event-listener",
+- "event-listener-strategy",
+- "futures-core",
+- "pin-project-lite",
+-]
+-
+ [[package]]
+ name = "async-channel"
+ version = "2.5.0"
+@@ -77,113 +65,6 @@ dependencies = [
+  "pin-project-lite",
+ ]
+ 
+-[[package]]
+-name = "async-executor"
+-version = "1.14.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37"
+-dependencies = [
+- "async-task",
+- "concurrent-queue",
+- "fastrand",
+- "futures-lite",
+- "pin-project-lite",
+- "slab",
+-]
+-
+-[[package]]
+-name = "async-io"
+-version = "2.6.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "456b8a8feb6f42d237746d4b3e9a178494627745c3c56c6ea55d92ba50d026fc"
+-dependencies = [
+- "autocfg",
+- "cfg-if",
+- "concurrent-queue",
+- "futures-io",
+- "futures-lite",
+- "parking",
+- "polling",
+- "rustix",
+- "slab",
+- "windows-sys 0.61.2",
+-]
+-
+-[[package]]
+-name = "async-lock"
+-version = "3.5.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0876700b0d007ad25d5508865a4259c3af9af6d296bf663a0d586d0bc3369f6f"
+-dependencies = [
+- "event-listener",
+- "event-listener-strategy",
+- "pin-project-lite",
+-]
+-
+-[[package]]
+-name = "async-process"
+-version = "2.6.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9d70bec07044e0c42fcd4189783da1f378c3664e63145570fe43599b76a7dfba"
+-dependencies = [
+- "async-channel",
+- "async-io",
+- "async-lock",
+- "async-signal",
+- "async-task",
+- "blocking",
+- "cfg-if",
+- "event-listener",
+- "futures-lite",
+- "rustix",
+-]
+-
+-[[package]]
+-name = "async-recursion"
+-version = "1.2.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4f8abc12baad266b1c8cec146854c195b5864b4221d4b2ca7296a7ae82d9e451"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 3.0.10",
+-]
+-
+-[[package]]
+-name = "async-signal"
+-version = "0.2.15"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "779776577c3b472c39320a898d999b19e3d31f416bfb5818df71c2f50dc5b17b"
+-dependencies = [
+- "async-io",
+- "async-lock",
+- "atomic-waker",
+- "cfg-if",
+- "futures-core",
+- "futures-io",
+- "rustix",
+- "signal-hook-registry",
+- "slab",
+- "windows-sys 0.101.0",
+-]
+-
+-[[package]]
+-name = "async-task"
+-version = "4.8.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ba73fde82d895a41b0f864a3657264424d9804474e343edc5ca2a4a804218736"
+-
+-[[package]]
+-name = "async-trait"
+-version = "0.1.92"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 3.0.10",
+-]
+-
+ [[package]]
+ name = "atk"
+ version = "0.19.0"
+@@ -225,12 +106,6 @@ version = "0.21.7"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567"
+ 
+-[[package]]
+-name = "base64"
+-version = "0.22.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+-
+ [[package]]
+ name = "base64"
+ version = "0.23.1"
+@@ -285,19 +160,6 @@ dependencies = [
+  "objc2",
+ ]
+ 
+-[[package]]
+-name = "blocking"
+-version = "1.7.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa"
+-dependencies = [
+- "async-channel",
+- "async-task",
+- "futures-io",
+- "futures-lite",
+- "piper",
+-]
+-
+ [[package]]
+ name = "brotli"
+ version = "9.1.5"
+@@ -465,23 +327,6 @@ version = "1.0.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+ 
+-[[package]]
+-name = "cfg_aliases"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+-
+-[[package]]
+-name = "chacha20"
+-version = "0.10.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
+-dependencies = [
+- "cfg-if",
+- "cpufeatures",
+- "rand_core",
+-]
+-
+ [[package]]
+ name = "chrono"
+ version = "0.4.46"
+@@ -887,33 +732,6 @@ dependencies = [
+  "simdutf8",
+ ]
+ 
+-[[package]]
+-name = "endi"
+-version = "1.1.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
+-
+-[[package]]
+-name = "enumflags2"
+-version = "0.7.12"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
+-dependencies = [
+- "enumflags2_derive",
+- "serde",
+-]
+-
+-[[package]]
+-name = "enumflags2_derive"
+-version = "0.7.12"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 2.0.119",
+-]
+-
+ [[package]]
+ name = "equivalent"
+ version = "1.0.3"
+@@ -931,16 +749,6 @@ dependencies = [
+  "typeid",
+ ]
+ 
+-[[package]]
+-name = "errno"
+-version = "0.3.15"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+-dependencies = [
+- "libc",
+- "windows-sys 0.61.2",
+-]
+-
+ [[package]]
+ name = "event-listener"
+ version = "5.4.2"
+@@ -1107,19 +915,6 @@ version = "0.3.34"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
+ 
+-[[package]]
+-name = "futures-lite"
+-version = "2.7.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
+-dependencies = [
+- "fastrand",
+- "futures-core",
+- "futures-io",
+- "parking",
+- "pin-project-lite",
+-]
+-
+ [[package]]
+ name = "futures-macro"
+ version = "0.3.34"
+@@ -1258,19 +1053,6 @@ dependencies = [
+  "x11",
+ ]
+ 
+-[[package]]
+-name = "getrandom"
+-version = "0.2.17"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
+-dependencies = [
+- "cfg-if",
+- "js-sys",
+- "libc",
+- "wasi",
+- "wasm-bindgen",
+-]
+-
+ [[package]]
+ name = "getrandom"
+ version = "0.3.4"
+@@ -1290,11 +1072,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
+ dependencies = [
+  "cfg-if",
+- "js-sys",
+  "libc",
+  "r-efi 7.2.0",
+- "rand_core",
+- "wasm-bindgen",
+ ]
+ 
+ [[package]]
+@@ -1474,12 +1253,6 @@ version = "0.5.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+ 
+-[[package]]
+-name = "hermit-abi"
+-version = "0.5.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
+-
+ [[package]]
+ name = "hex"
+ version = "0.4.3"
+@@ -1570,22 +1343,6 @@ dependencies = [
+  "want",
+ ]
+ 
+-[[package]]
+-name = "hyper-rustls"
+-version = "0.27.10"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "dfa8e654703247911e29c23fbeaa261834bd9bb74efba2f9acddc37bfb127f53"
+-dependencies = [
+- "http",
+- "hyper",
+- "hyper-util",
+- "rustls",
+- "tokio",
+- "tokio-rustls",
+- "tower-service",
+- "webpki-roots",
+-]
+-
+ [[package]]
+ name = "hyper-util"
+ version = "0.1.22"
+@@ -1793,25 +1550,6 @@ version = "2.12.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
+ 
+-[[package]]
+-name = "is-docker"
+-version = "0.2.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "928bae27f42bc99b60d9ac7334e3a21d10ad8f1835a4e12ec3ec0464765ed1b3"
+-dependencies = [
+- "once_cell",
+-]
+-
+-[[package]]
+-name = "is-wsl"
+-version = "0.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "173609498df190136aa7dea1a91db051746d339e18476eed5ca40521f02d7aa5"
+-dependencies = [
+- "is-docker",
+- "once_cell",
+-]
+-
+ [[package]]
+ name = "itoa"
+ version = "1.0.19"
+@@ -2109,12 +1847,6 @@ version = "0.19.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "4d9aae57673c1a235149777a74d152f3210ebd3e3b13346d2cdb6809e566bd3c"
+ 
+-[[package]]
+-name = "linux-raw-sys"
+-version = "0.12.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+-
+ [[package]]
+ name = "litemap"
+ version = "0.8.3"
+@@ -2136,19 +1868,11 @@ version = "0.4.35"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+ 
+-[[package]]
+-name = "lru-slab"
+-version = "0.1.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+-
+ [[package]]
+ name = "luma-music"
+ version = "1.0.0"
+ dependencies = [
+- "base64 0.22.1",
+  "hound",
+- "reqwest 0.12.28",
+  "rusqlite",
+  "serde_json",
+  "symphonia",
+@@ -2156,8 +1880,6 @@ dependencies = [
+  "tauri-build",
+  "tauri-plugin-dialog",
+  "tauri-plugin-fs",
+- "tauri-plugin-opener",
+- "tokio",
+ ]
+ 
+ [[package]]
+@@ -2539,33 +2261,12 @@ version = "1.21.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+ 
+-[[package]]
+-name = "open"
+-version = "5.4.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8d8c8b8e725ad26404d6896eb2f064294a0a7b4f1d9120210d85544684c4ca95"
+-dependencies = [
+- "dunce",
+- "is-wsl",
+- "libc",
+-]
+-
+ [[package]]
+ name = "option-ext"
+ version = "0.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+ 
+-[[package]]
+-name = "ordered-stream"
+-version = "0.2.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
+-dependencies = [
+- "futures-core",
+- "pin-project-lite",
+-]
+-
+ [[package]]
+ name = "pango"
+ version = "0.22.9"
+@@ -2683,17 +2384,6 @@ version = "0.2.19"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+ 
+-[[package]]
+-name = "piper"
+-version = "0.2.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c835479a4443ded371d6c535cbfd8d31ad92c5d23ae9770a61bc155e4992a3c1"
+-dependencies = [
+- "atomic-waker",
+- "fastrand",
+- "futures-io",
+-]
+-
+ [[package]]
+ name = "pkg-config"
+ version = "0.3.34"
+@@ -2726,20 +2416,6 @@ dependencies = [
+  "miniz_oxide 0.8.9",
+ ]
+ 
+-[[package]]
+-name = "polling"
+-version = "3.12.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7ef68681b8567f8908e84dbaf3e0ca8d6200671d9c4b6b791b6ced20341465bb"
+-dependencies = [
+- "cfg-if",
+- "concurrent-queue",
+- "hermit-abi",
+- "pin-project-lite",
+- "rustix",
+- "windows-sys 0.101.0",
+-]
+-
+ [[package]]
+ name = "portable-atomic"
+ version = "1.15.0"
+@@ -2803,62 +2479,6 @@ dependencies = [
+  "memchr",
+ ]
+ 
+-[[package]]
+-name = "quinn"
+-version = "0.11.12"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4051e23e9185c255a7e33ef59cdbca87a22d359052eecd22fc6b901fb37d9d11"
+-dependencies = [
+- "bytes",
+- "cfg_aliases",
+- "pin-project-lite",
+- "quinn-proto",
+- "quinn-udp",
+- "rustc-hash",
+- "rustls",
+- "socket2",
+- "thiserror 2.0.21",
+- "tokio",
+- "tracing",
+- "web-time",
+-]
+-
+-[[package]]
+-name = "quinn-proto"
+-version = "0.11.19"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe"
+-dependencies = [
+- "bytes",
+- "getrandom 0.4.4",
+- "lru-slab",
+- "rand",
+- "rand_pcg",
+- "ring",
+- "rustc-hash",
+- "rustls",
+- "rustls-pki-types",
+- "slab",
+- "thiserror 2.0.21",
+- "tinyvec",
+- "tracing",
+- "web-time",
+-]
+-
+-[[package]]
+-name = "quinn-udp"
+-version = "0.5.16"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "af66907df18639dcf4db56ca65490cabc4b27a97dbadd96f2926cca73298f016"
+-dependencies = [
+- "cfg_aliases",
+- "libc",
+- "once_cell",
+- "socket2",
+- "tracing",
+- "windows-sys 0.61.2",
+-]
+-
+ [[package]]
+ name = "quote"
+ version = "1.0.47"
+@@ -2880,32 +2500,6 @@ version = "7.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+ 
+-[[package]]
+-name = "rand"
+-version = "0.10.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
+-dependencies = [
+- "chacha20",
+- "getrandom 0.4.4",
+- "rand_core",
+-]
+-
+-[[package]]
+-name = "rand_core"
+-version = "0.10.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+-
+-[[package]]
+-name = "rand_pcg"
+-version = "0.10.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df"
+-dependencies = [
+- "rand_core",
+-]
+-
+ [[package]]
+ name = "raw-window-handle"
+ version = "0.6.2"
+@@ -2980,44 +2574,6 @@ version = "0.8.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+ 
+-[[package]]
+-name = "reqwest"
+-version = "0.12.28"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
+-dependencies = [
+- "base64 0.22.1",
+- "bytes",
+- "futures-core",
+- "http",
+- "http-body",
+- "http-body-util",
+- "hyper",
+- "hyper-rustls",
+- "hyper-util",
+- "js-sys",
+- "log",
+- "percent-encoding",
+- "pin-project-lite",
+- "quinn",
+- "rustls",
+- "rustls-pki-types",
+- "serde",
+- "serde_json",
+- "serde_urlencoded",
+- "sync_wrapper",
+- "tokio",
+- "tokio-rustls",
+- "tower",
+- "tower-http",
+- "tower-service",
+- "url",
+- "wasm-bindgen",
+- "wasm-bindgen-futures",
+- "web-sys",
+- "webpki-roots",
+-]
+-
+ [[package]]
+ name = "reqwest"
+ version = "0.13.5"
+@@ -3079,20 +2635,6 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
+-[[package]]
+-name = "ring"
+-version = "0.17.14"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
+-dependencies = [
+- "cc",
+- "cfg-if",
+- "getrandom 0.2.17",
+- "libc",
+- "untrusted",
+- "windows-sys 0.52.0",
+-]
+-
+ [[package]]
+ name = "rusqlite"
+ version = "0.37.0"
+@@ -3122,66 +2664,12 @@ dependencies = [
+  "semver",
+ ]
+ 
+-[[package]]
+-name = "rustix"
+-version = "1.1.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+-dependencies = [
+- "bitflags 2.13.2",
+- "errno",
+- "libc",
+- "linux-raw-sys",
+- "windows-sys 0.61.2",
+-]
+-
+-[[package]]
+-name = "rustls"
+-version = "0.23.49"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
+-dependencies = [
+- "once_cell",
+- "ring",
+- "rustls-pki-types",
+- "rustls-webpki",
+- "subtle",
+- "zeroize",
+-]
+-
+-[[package]]
+-name = "rustls-pki-types"
+-version = "1.16.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb"
+-dependencies = [
+- "web-time",
+- "zeroize",
+-]
+-
+-[[package]]
+-name = "rustls-webpki"
+-version = "0.103.17"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
+-dependencies = [
+- "ring",
+- "rustls-pki-types",
+- "untrusted",
+-]
+-
+ [[package]]
+ name = "rustversion"
+ version = "1.0.23"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+ 
+-[[package]]
+-name = "ryu"
+-version = "1.0.23"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+-
+ [[package]]
+ name = "same-file"
+ version = "1.0.6"
+@@ -3361,18 +2849,6 @@ dependencies = [
+  "serde_core",
+ ]
+ 
+-[[package]]
+-name = "serde_urlencoded"
+-version = "0.7.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd"
+-dependencies = [
+- "form_urlencoded",
+- "itoa",
+- "ryu",
+- "serde",
+-]
+-
+ [[package]]
+ name = "serde_with"
+ version = "3.25.0"
+@@ -3455,16 +2931,6 @@ version = "2.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+ 
+-[[package]]
+-name = "signal-hook-registry"
+-version = "1.4.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+-dependencies = [
+- "errno",
+- "libc",
+-]
+-
+ [[package]]
+ name = "simd-adler32"
+ version = "0.3.10"
+@@ -3595,12 +3061,6 @@ version = "0.11.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+ 
+-[[package]]
+-name = "subtle"
+-version = "2.6.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+-
+ [[package]]
+ name = "swift-rs"
+ version = "1.0.9"
+@@ -3915,7 +3375,7 @@ dependencies = [
+  "percent-encoding",
+  "plist",
+  "raw-window-handle",
+- "reqwest 0.13.5",
++ "reqwest",
+  "serde",
+  "serde_json",
+  "serde_repr",
+@@ -4052,28 +3512,6 @@ dependencies = [
+  "url",
+ ]
+ 
+-[[package]]
+-name = "tauri-plugin-opener"
+-version = "2.7.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "54592c6718b42ab198bf11bda6a428a3553ca2f2f8e506df56f6a063ec328331"
+-dependencies = [
+- "dunce",
+- "glob",
+- "objc2-app-kit",
+- "objc2-foundation",
+- "open",
+- "schemars 0.8.22",
+- "serde",
+- "serde_json",
+- "tauri",
+- "tauri-plugin",
+- "thiserror 2.0.21",
+- "url",
+- "windows",
+- "zbus",
+-]
+-
+ [[package]]
+ name = "tauri-runtime"
+ version = "2.13.0"
+@@ -4173,19 +3611,6 @@ dependencies = [
+  "toml",
+ ]
+ 
+-[[package]]
+-name = "tempfile"
+-version = "3.27.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+-dependencies = [
+- "fastrand",
+- "getrandom 0.4.4",
+- "once_cell",
+- "rustix",
+- "windows-sys 0.61.2",
+-]
+-
+ [[package]]
+ name = "tendril"
+ version = "0.5.1"
+@@ -4292,31 +3717,9 @@ dependencies = [
+  "mio",
+  "pin-project-lite",
+  "socket2",
+- "tokio-macros",
+  "windows-sys 0.61.2",
+ ]
+ 
+-[[package]]
+-name = "tokio-macros"
+-version = "2.7.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 3.0.10",
+-]
+-
+-[[package]]
+-name = "tokio-rustls"
+-version = "0.26.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
+-dependencies = [
+- "rustls",
+- "tokio",
+-]
+-
+ [[package]]
+ name = "tokio-util"
+ version = "0.7.20"
+@@ -4433,21 +3836,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+ dependencies = [
+  "pin-project-lite",
+- "tracing-attributes",
+  "tracing-core",
+ ]
+ 
+-[[package]]
+-name = "tracing-attributes"
+-version = "0.1.32"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 3.0.10",
+-]
+-
+ [[package]]
+ name = "tracing-core"
+ version = "0.1.37"
+@@ -4493,17 +3884,6 @@ version = "1.20.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+ 
+-[[package]]
+-name = "uds_windows"
+-version = "1.2.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
+-dependencies = [
+- "memoffset",
+- "tempfile",
+- "windows-sys 0.61.2",
+-]
+-
+ [[package]]
+ name = "unicode-ident"
+ version = "1.0.27"
+@@ -4516,12 +3896,6 @@ version = "1.14.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+ 
+-[[package]]
+-name = "untrusted"
+-version = "0.9.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+-
+ [[package]]
+ name = "url"
+ version = "2.5.9"
+@@ -4790,15 +4164,6 @@ dependencies = [
+  "system-deps 9.0.1",
+ ]
+ 
+-[[package]]
+-name = "webpki-roots"
+-version = "1.0.12"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
+-dependencies = [
+- "rustls-pki-types",
+-]
+-
+ [[package]]
+ name = "webview2-com"
+ version = "0.39.1"
+@@ -4993,16 +4358,7 @@ version = "0.45.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "75283be5efb2831d37ea142365f009c02ec203cd29a3ebecbc093d52315b66d0"
+ dependencies = [
+- "windows-targets 0.42.2",
+-]
+-
+-[[package]]
+-name = "windows-sys"
+-version = "0.52.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+-dependencies = [
+- "windows-targets 0.52.6",
++ "windows-targets",
+ ]
+ 
+ [[package]]
+@@ -5029,29 +4385,13 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8e5180c00cd44c9b1c88adb3693291f1cd93605ded80c250a75d472756b4d071"
+ dependencies = [
+- "windows_aarch64_gnullvm 0.42.2",
+- "windows_aarch64_msvc 0.42.2",
+- "windows_i686_gnu 0.42.2",
+- "windows_i686_msvc 0.42.2",
+- "windows_x86_64_gnu 0.42.2",
+- "windows_x86_64_gnullvm 0.42.2",
+- "windows_x86_64_msvc 0.42.2",
+-]
+-
+-[[package]]
+-name = "windows-targets"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
+-dependencies = [
+- "windows_aarch64_gnullvm 0.52.6",
+- "windows_aarch64_msvc 0.52.6",
+- "windows_i686_gnu 0.52.6",
+- "windows_i686_gnullvm",
+- "windows_i686_msvc 0.52.6",
+- "windows_x86_64_gnu 0.52.6",
+- "windows_x86_64_gnullvm 0.52.6",
+- "windows_x86_64_msvc 0.52.6",
++ "windows_aarch64_gnullvm",
++ "windows_aarch64_msvc",
++ "windows_i686_gnu",
++ "windows_i686_msvc",
++ "windows_x86_64_gnu",
++ "windows_x86_64_gnullvm",
++ "windows_x86_64_msvc",
+ ]
+ 
+ [[package]]
+@@ -5078,90 +4418,42 @@ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8"
+ 
+-[[package]]
+-name = "windows_aarch64_gnullvm"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+-
+ [[package]]
+ name = "windows_aarch64_msvc"
+ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43"
+ 
+-[[package]]
+-name = "windows_aarch64_msvc"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+-
+ [[package]]
+ name = "windows_i686_gnu"
+ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f"
+ 
+-[[package]]
+-name = "windows_i686_gnu"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
+-
+-[[package]]
+-name = "windows_i686_gnullvm"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+-
+ [[package]]
+ name = "windows_i686_msvc"
+ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060"
+ 
+-[[package]]
+-name = "windows_i686_msvc"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+-
+ [[package]]
+ name = "windows_x86_64_gnu"
+ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36"
+ 
+-[[package]]
+-name = "windows_x86_64_gnu"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
+-
+ [[package]]
+ name = "windows_x86_64_gnullvm"
+ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3"
+ 
+-[[package]]
+-name = "windows_x86_64_gnullvm"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+-
+ [[package]]
+ name = "windows_x86_64_msvc"
+ version = "0.42.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0"
+ 
+-[[package]]
+-name = "windows_x86_64_msvc"
+-version = "0.52.6"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+-
+ [[package]]
+ name = "winnow"
+ version = "1.0.5"
+@@ -5280,76 +4572,6 @@ dependencies = [
+  "synstructure",
+ ]
+ 
+-[[package]]
+-name = "zbus"
+-version = "5.19.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+-dependencies = [
+- "async-broadcast",
+- "async-executor",
+- "async-io",
+- "async-lock",
+- "async-process",
+- "async-recursion",
+- "async-task",
+- "async-trait",
+- "blocking",
+- "enumflags2",
+- "event-listener",
+- "futures-core",
+- "futures-lite",
+- "hex",
+- "libc",
+- "ordered-stream",
+- "rustix",
+- "serde",
+- "serde_repr",
+- "tracing",
+- "uds_windows",
+- "uuid",
+- "windows-sys 0.61.2",
+- "winnow",
+- "zbus_macros",
+- "zbus_names",
+- "zvariant",
+-]
+-
+-[[package]]
+-name = "zbus_macros"
+-version = "5.19.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+-dependencies = [
+- "proc-macro-crate",
+- "proc-macro2",
+- "quote",
+- "syn 3.0.10",
+- "zbus_names",
+- "zvariant",
+- "zvariant_utils",
+-]
+-
+-[[package]]
+-name = "zbus_names"
+-version = "4.3.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "812a12be4ead7a59e18ea8f047d08add0066b73bc62fc1467066a2472ae088dd"
+-dependencies = [
+- "serde",
+- "winnow",
+- "zvariant",
+-]
+-
+-[[package]]
+-name = "zcheapstr"
+-version = "1.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
+-dependencies = [
+- "serde",
+-]
+-
+ [[package]]
+ name = "zerofrom"
+ version = "0.1.8"
+@@ -5371,12 +4593,6 @@ dependencies = [
+  "synstructure",
+ ]
+ 
+-[[package]]
+-name = "zeroize"
+-version = "1.9.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+-
+ [[package]]
+ name = "zerotrie"
+ version = "0.2.5"
+@@ -5421,44 +4637,3 @@ name = "zmij"
+ version = "1.0.23"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+-
+-[[package]]
+-name = "zvariant"
+-version = "5.15.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+-dependencies = [
+- "endi",
+- "enumflags2",
+- "serde",
+- "winnow",
+- "zcheapstr",
+- "zvariant_derive",
+- "zvariant_utils",
+-]
+-
+-[[package]]
+-name = "zvariant_derive"
+-version = "5.15.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ef2672456ba1cb54b5eaec136e63135b3c7495fb938e53b28a62e633496d486d"
+-dependencies = [
+- "proc-macro-crate",
+- "proc-macro2",
+- "quote",
+- "syn 3.0.10",
+- "zvariant_utils",
+-]
+-
+-[[package]]
+-name = "zvariant_utils"
+-version = "4.2.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "serde",
+- "syn 3.0.10",
+- "winnow",
+-]
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+index c488ade..02a9a50 100644
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -15,12 +15,8 @@ tauri-build={version="2",features=[]}
+ tauri={version="2",features=[]}
+ tauri-plugin-dialog="2"
+ tauri-plugin-fs="2"
+-tauri-plugin-opener="2"
+ serde_json="1"
+-tokio={version="1",features=["time","sync","macros"]}
+-reqwest={version="0.12",default-features=false,features=["rustls-tls","json"]}
+ rusqlite={version="0.37",features=["bundled"]}
+-base64="0.22"
+ symphonia={version="0.5.5",default-features=false,features=["mp3","aac","isomp4","flac","ogg","vorbis","pcm","wav"]}
+ hound="3.5"
+ 
+diff --git a/src-tauri/build.rs b/src-tauri/build.rs
+index 409ad7e..d860e1e 100644
+--- a/src-tauri/build.rs
++++ b/src-tauri/build.rs
+@@ -1,4 +1,3 @@
+ fn main() {
+-    println!("cargo:rerun-if-env-changed=YOUTUBE_API_KEY");
+     tauri_build::build()
+ }
+diff --git a/src-tauri/capabilities/default.json b/src-tauri/capabilities/default.json
+index 0a5478f..1c90183 100644
+--- a/src-tauri/capabilities/default.json
++++ b/src-tauri/capabilities/default.json
+@@ -1,6 +1,8 @@
+ {
+   "identifier": "main-window",
+-  "windows": ["main"],
++  "windows": [
++    "main"
++  ],
+   "permissions": [
+     "core:default",
+     "core:window:allow-set-min-size",
+@@ -10,10 +12,6 @@
+     "dialog:allow-save",
+     "fs:allow-read-file",
+     "fs:allow-write-file",
+-    "fs:allow-stat",
+-    {
+-      "identifier": "opener:allow-open-url",
+-      "allow": [{ "url": "https://www.youtube.com/*" }]
+-    }
++    "fs:allow-stat"
+   ]
+ }
+diff --git a/src-tauri/src/api.rs b/src-tauri/src/api.rs
+deleted file mode 100644
+index 46f366e..0000000
+--- a/src-tauri/src/api.rs
++++ /dev/null
+@@ -1,220 +0,0 @@
+-use crate::database::{Db, Result};
+-use reqwest::{Client, Url};
+-use serde_json::{json, Value};
+-use std::time::Duration;
+-use tokio::sync::{watch, Mutex};
+-pub struct Service {
+-    pub db: Db,
+-    pub client: Client,
+-    pub changes: watch::Sender<u64>,
+-    pub serial: Mutex<()>,
+-    pub artwork: Vec<Mutex<()>>,
+-}
+-fn valid(s: &str) -> bool {
+-    !s.is_empty()
+-        && s.len() < 256
+-        && s.bytes()
+-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+-}
+-fn key() -> Option<String> {
+-    std::env::var("YOUTUBE_API_KEY")
+-        .ok()
+-        .filter(|k| !k.trim().is_empty())
+-        .or_else(|| option_env!("YOUTUBE_API_KEY").map(str::to_owned))
+-        .filter(|k| !k.trim().is_empty())
+-}
+-fn reason(code: u16, body: &str) -> String {
+-    match code {
+-        429 => "YouTube rate limit reached. Try later.",
+-        403 if body.contains("quota") || body.contains("LimitExceeded") => {
+-            "YouTube quota exhausted. Try after the quota resets."
+-        }
+-        400 if body.contains("API_KEY_INVALID") || body.contains("API key") => {
+-            "Invalid YouTube API key. Check the build configuration."
+-        }
+-        403 => "YouTube denied access. Check API enablement and key restrictions.",
+-        _ => "YouTube cannot serve this request. Try a different search.",
+-    }
+-    .into()
+-}
+-impl Service {
+-    async fn fetch(&self, url: Url, auth: bool, limit: u32) -> Result<Vec<u8>> {
+-        let id = url.as_str();
+-        if let Some(v) = self.db.get(id) {
+-            return Ok(v);
+-        }
+-        for n in 0..3 {
+-            let mut req = self.client.get(url.clone());
+-            if auth {
+-                req=req.header("X-Goog-Api-Key",key().ok_or("YouTube discovery needs YOUTUBE_API_KEY. Use a configured build or set the environment variable. Local music is available offline.")?)
+-            }
+-            if let Ok(mut r) = req.send().await {
+-                if r.status().is_success() {
+-                    let mut data = Vec::new();
+-                    while let Some(chunk) = r.chunk().await.map_err(|_| "Download interrupted")? {
+-                        if data.len() + chunk.len() > 3_000_000 {
+-                            return Err("Response too large".into());
+-                        }
+-                        data.extend_from_slice(&chunk)
+-                    }
+-                    self.db
+-                        .put(id, &data, if auth { 1800 } else { 604800 }, limit);
+-                    return Ok(data);
+-                }
+-                if !r.status().is_server_error() {
+-                    return Err(reason(
+-                        r.status().as_u16(),
+-                        &r.text().await.unwrap_or_default(),
+-                    ));
+-                }
+-            }
+-            if n < 2 {
+-                tokio::time::sleep(Duration::from_millis(400 << n)).await
+-            }
+-        }
+-        Err("Connection failed. Check your network or try again later.".into())
+-    }
+-    async fn list(&self, endpoint: &str, pairs: &[(&str, &str)], limit: u32) -> Result<Value> {
+-        let url = Url::parse_with_params(
+-            &format!("https://www.googleapis.com/youtube/v3/{endpoint}"),
+-            pairs,
+-        )
+-        .map_err(|_| "Invalid request")?;
+-        serde_json::from_slice(&self.fetch(url, true, limit).await?)
+-            .map_err(|_| "Unreadable YouTube response".into())
+-    }
+-    pub async fn browse(
+-        &self,
+-        mode: &str,
+-        q: &str,
+-        page: &str,
+-        region: &str,
+-        limit: u32,
+-    ) -> Result<Value> {
+-        let _guard = self.serial.lock().await;
+-        if q.len() > 500
+-            || page.len() > 512
+-            || region.len() != 2
+-            || !region.bytes().all(|b| b.is_ascii_uppercase())
+-        {
+-            return Err("Check search or region".into());
+-        }
+-        let mut p = vec![("part", "snippet"), ("maxResults", "20")];
+-        if !page.is_empty() {
+-            p.push(("pageToken", page))
+-        }
+-        let endpoint = match mode {
+-            "Trending" => {
+-                p[0].1 = "snippet,contentDetails";
+-                p.extend([
+-                    ("chart", "mostPopular"),
+-                    ("regionCode", region),
+-                    ("videoCategoryId", "10"),
+-                ]);
+-                "videos"
+-            }
+-            "Playlist" if valid(q) => {
+-                p.push(("playlistId", q));
+-                "playlistItems"
+-            }
+-            "Channel" if valid(q) => {
+-                p.push(("channelId", q));
+-                "playlists"
+-            }
+-            "Videos" | "Artists" | "Playlists" if !q.trim().is_empty() => {
+-                p.extend([
+-                    ("q", q),
+-                    ("regionCode", region),
+-                    ("order", "relevance"),
+-                    (
+-                        "type",
+-                        match mode {
+-                            "Artists" => "channel",
+-                            "Playlists" => "playlist",
+-                            _ => "video",
+-                        },
+-                    ),
+-                ]);
+-                if mode == "Videos" {
+-                    p.extend([("videoCategoryId", "10"), ("videoEmbeddable", "true")])
+-                }
+-                "search"
+-            }
+-            _ => return Err("Choose music or enter a search".into()),
+-        };
+-        if endpoint == "search" {
+-            p.push(("fields","nextPageToken,items(id,snippet(title,channelId,channelTitle,thumbnails(default,medium)))"));
+-        }
+-        let v = self.list(endpoint, &p, limit).await?;
+-        let mut rows = Vec::new();
+-        for item in v["items"].as_array().ok_or("Missing results")? {
+-            let s = &item["snippet"];
+-            let (kind, id) = match mode {
+-                "Artists" => ("Channel", &item["id"]["channelId"]),
+-                "Playlists" => ("Playlist", &item["id"]["playlistId"]),
+-                "Channel" => ("Playlist", &item["id"]),
+-                "Playlist" => ("Video", &s["resourceId"]["videoId"]),
+-                "Trending" => ("Video", &item["id"]),
+-                _ => ("Video", &item["id"]["videoId"]),
+-            };
+-            if !id.as_str().is_some_and(valid) {
+-                continue;
+-            }
+-            rows.push(json!({"kind":kind,"id":id,"title":s["title"],"artist":s["videoOwnerChannelTitle"].as_str().or(s["channelTitle"].as_str()),"channel":s["channelId"],"art":s["thumbnails"]["medium"]["url"].as_str().or(s["thumbnails"]["default"]["url"].as_str()),"duration":item["contentDetails"]["duration"]}));
+-        }
+-        Ok(json!({"items":rows,"next":v["nextPageToken"]}))
+-    }
+-    pub async fn durations(&self, ids: Vec<String>, limit: u32) -> Result<Value> {
+-        if ids.is_empty() || ids.len() > 20 || ids.iter().any(|id| id.len() != 11 || !valid(id)) {
+-            return Err("Invalid video list".into());
+-        }
+-        let ids = ids.join(",");
+-        let data = self
+-            .list(
+-                "videos",
+-                &[
+-                    ("part", "contentDetails"),
+-                    ("id", ids.as_str()),
+-                    ("fields", "items(id,contentDetails/duration)"),
+-                ],
+-                limit,
+-            )
+-            .await?;
+-        let mut times = json!({});
+-        for item in data["items"].as_array().into_iter().flatten() {
+-            if let Some(id) = item["id"].as_str() {
+-                times[id] = item["contentDetails"]["duration"].clone();
+-            }
+-        }
+-        Ok(times)
+-    }
+-    pub async fn art(&self, path: String, limit: u32) -> Result<String> {
+-        use base64::Engine;
+-        let url = Url::parse(&path).map_err(|_| "Invalid image")?;
+-        if url.scheme() != "https"
+-            || !matches!(
+-                url.host_str(),
+-                Some(
+-                    "i.ytimg.com" | "yt3.ggpht.com" | "yt3.googleusercontent.com" | "i1.ytimg.com"
+-                )
+-            )
+-            || url.port().is_some()
+-        {
+-            return Err("Invalid image host".into());
+-        }
+-        let _guard = self.artwork[path.bytes().map(usize::from).sum::<usize>() % 8]
+-            .lock()
+-            .await;
+-        let bytes = self.fetch(url, false, limit).await?;
+-        Ok(format!(
+-            "data:image/jpeg;base64,{}",
+-            base64::engine::general_purpose::STANDARD.encode(bytes)
+-        ))
+-    }
+-}
+-#[test]
+-fn errors() {
+-    assert!(reason(403, "quotaExceeded").contains("quota"));
+-    assert!(reason(400, "API_KEY_INVALID").contains("Invalid"));
+-    assert!(!valid("../a"));
+-}
+diff --git a/src-tauri/src/database.rs b/src-tauri/src/database.rs
+index 7e69e41..b37a0e3 100644
+--- a/src-tauri/src/database.rs
++++ b/src-tauri/src/database.rs
+@@ -1,15 +1,6 @@
+-use rusqlite::{params, Connection};
+-use std::{
+-    path::PathBuf,
+-    time::{SystemTime, UNIX_EPOCH},
+-};
++use rusqlite::Connection;
++use std::path::PathBuf;
+ pub type Result<T> = std::result::Result<T, String>;
+-fn now() -> i64 {
+-    SystemTime::now()
+-        .duration_since(UNIX_EPOCH)
+-        .unwrap_or_default()
+-        .as_secs() as i64
+-}
+ pub struct Db(pub PathBuf);
+ impl Db {
+     fn open(&self) -> rusqlite::Result<Connection> {
+@@ -17,52 +8,10 @@ impl Db {
+         db.execute_batch(
+             "PRAGMA journal_mode=WAL;
+ CREATE TABLE IF NOT EXISTS library(id INTEGER PRIMARY KEY,data TEXT NOT NULL);
+-CREATE TABLE IF NOT EXISTS cache(k TEXT PRIMARY KEY,v BLOB NOT NULL,expires INTEGER,used INTEGER);",
++DROP TABLE IF EXISTS cache;",
+         )?;
+         Ok(db)
+     }
+-    pub fn get(&self, k: &str) -> Option<Vec<u8>> {
+-        let db = self.open().ok()?;
+-        let value = db
+-            .query_row(
+-                "SELECT v FROM cache WHERE k=? AND expires>?",
+-                params![k, now()],
+-                |r| r.get(0),
+-            )
+-            .ok()?;
+-        let _ = db.execute(
+-            "UPDATE cache SET used=? WHERE k=? AND used<?",
+-            params![now(), k, now() - 120],
+-        );
+-        Some(value)
+-    }
+-    pub fn put(&self, k: &str, v: &[u8], ttl: i64, limit: u32) {
+-        if let Ok(db) = self.open() {
+-            let _ = db.execute(
+-                "INSERT OR REPLACE INTO cache VALUES(?,?,?,?)",
+-                params![k, v, now() + ttl, now()],
+-            );
+-            let budget = i64::from(limit.clamp(8, 512)) * 1048576;
+-            let _ = db.execute("DELETE FROM cache WHERE expires<=?", [now()]);
+-            // SQLite can count BLOB lengths without reading each image.
+-            let total = db.query_row("SELECT coalesce(sum(length(v)),0) FROM cache", [], |r| {
+-                r.get::<_, i64>(0)
+-            });
+-            if total.is_ok_and(|n| n > budget) {
+-                let _ = db.execute(
+-                    "DELETE FROM cache WHERE k IN (SELECT k FROM
+-                    (SELECT k,sum(length(v)) OVER(ORDER BY used DESC,rowid DESC) n FROM cache)
+-                    WHERE n>?)",
+-                    [budget * 95 / 100],
+-                );
+-            }
+-        }
+-    }
+-    pub fn clear(&self) -> Result<()> {
+-        self.open()
+-            .and_then(|db| db.execute_batch("DELETE FROM cache; VACUUM;"))
+-            .map_err(|_| "Cannot clear cache".into())
+-    }
+     pub fn state(&self, data: Option<String>) -> Result<String> {
+         let db = self.open().map_err(|_| "Cannot open library database")?;
+         if let Some(s) = data {
+@@ -87,14 +36,13 @@ CREATE TABLE IF NOT EXISTS cache(k TEXT PRIMARY KEY,v BLOB NOT NULL,expires INTE
+ mod tests {
+     use super::*;
+     #[test]
+-    fn isolation() {
++    fn migration_preserves_library() {
+         let db = Db(std::env::temp_dir().join(format!("luma-{}.sqlite", std::process::id())));
+-        db.state(Some("{}".into())).unwrap();
+-        db.put("a", b"ab", 20, 8);
+-        assert!(db.get("a").is_some());
+-        db.clear().unwrap();
+-        assert!(db.get("a").is_none());
+-        assert_eq!(db.state(None).unwrap(), "{}");
++        let data = r#"{"likes":["aud_abc"]}"#;
++        db.state(Some(data.into())).unwrap();
++        db.open().unwrap().execute_batch("CREATE TABLE cache(k TEXT);").unwrap();
++        assert_eq!(db.state(None).unwrap(), data);
++        assert!(db.open().unwrap().prepare("SELECT * FROM cache").is_err());
+         let _ = std::fs::remove_file(db.0);
+     }
+ }
+diff --git a/src-tauri/src/embed.rs b/src-tauri/src/embed.rs
+deleted file mode 100644
+index 0dcd6b4..0000000
+--- a/src-tauri/src/embed.rs
++++ /dev/null
+@@ -1,60 +0,0 @@
+-// Linux WebKit uses a custom tauri: origin which cannot supply an HTTP
+-// referrer. Serve only the player shell on a short-lived loopback port.
+-// No media, credentials, IPC bridge, or library data pass through this port.
+-#[tauri::command]
+-pub fn player_shell(id: String) -> Result<String, String> {
+-    if id.len() != 11
+-        || !id
+-            .bytes()
+-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+-    {
+-        return Err("Invalid video ID".into());
+-    }
+-    let url = format!("https://www.youtube.com/embed/{id}?autoplay=1&playsinline=1&controls=1");
+-    #[cfg(not(target_os = "linux"))]
+-    return Ok(url);
+-    #[cfg(target_os = "linux")]
+-    {
+-        use std::io::{Read, Write};
+-        use std::net::TcpListener;
+-        use std::time::{Duration, Instant};
+-        let listener = TcpListener::bind("127.0.0.1:0").map_err(|_| "Local player unavailable")?;
+-        let addr = listener
+-            .local_addr()
+-            .map_err(|_| "Local player unavailable")?;
+-        listener
+-            .set_nonblocking(true)
+-            .map_err(|_| "Local player unavailable")?;
+-        let path = format!("/player/{id}");
+-        let location = format!("http://{addr}{path}");
+-        std::thread::Builder::new().spawn(move || {
+-            let until = Instant::now() + Duration::from_secs(10);
+-            while Instant::now() < until {
+-                let Ok((mut stream, _)) = listener.accept() else {
+-                    std::thread::sleep(Duration::from_millis(25));
+-                    continue;
+-                };
+-                let timeout = Some(Duration::from_millis(750));
+-                let _ = stream.set_read_timeout(timeout);
+-                let _ = stream.set_write_timeout(timeout);
+-                let mut buffer = [0u8; 8192];
+-                let mut n = 0;
+-                while n < buffer.len() {
+-                    let Ok(count) = stream.read(&mut buffer[n..]) else {break};
+-                    if count == 0 { break; }
+-                    n += count;
+-                    if buffer[..n].windows(4).any(|w| w == b"\r\n\r\n") {break}
+-                }
+-                let req = String::from_utf8_lossy(&buffer[..n]);
+-                if !req.starts_with(&format!("GET {path} HTTP/1.")) ||
+-                    !req.lines().any(|line| line.eq_ignore_ascii_case(&format!("Host: {addr}"))) {
+-                    continue;
+-                }
+-                let body = format!(r#"<!doctype html><style>body{{margin:0;background:black}}iframe{{display:block;width:100%;height:100vh;border:0}}</style><iframe title="YouTube" src="{url}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>"#);
+-                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nContent-Security-Policy: default-src 'none'; frame-src https://www.youtube.com; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n{}", body.len(), body);
+-                break;
+-            }
+-        }).map_err(|_| "Cannot start the local player")?;
+-        Ok(location)
+-    }
+-}
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index cd9b5e4..20a0413 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -1,86 +1,29 @@
+-mod api;
+ mod audio;
+ mod database;
+-mod embed;
+-use api::Service;
++
+ use database::{Db, Result};
+-use std::time::Duration;
+ use tauri::{Manager, State};
+-use tokio::sync::{watch, Mutex};
++
+ #[tauri::command]
+-async fn library(service: State<'_, Service>, data: Option<String>) -> Result<String> {
+-    let db = Db(service.db.0.clone());
++async fn library(db: State<'_, Db>, data: Option<String>) -> Result<String> {
++    let db = Db(db.inner().0.clone());
+     tauri::async_runtime::spawn_blocking(move || db.state(data))
+         .await
+         .map_err(|_| "Library task failed")?
+ }
+-#[tauri::command]
+-async fn clear(service: State<'_, Service>) -> Result<()> {
+-    service.db.clear()
+-}
+-#[tauri::command]
+-async fn durations(
+-    service: State<'_, Service>,
+-    ids: Vec<String>,
+-    limit: u32,
+-) -> Result<serde_json::Value> {
+-    let mut rx = service.changes.subscribe();
+-    tokio::select! {
+-        _=rx.changed()=>Err("Cancelled".into()),
+-        r=service.durations(ids,limit)=>r
+-    }
+-}
+-#[tauri::command]
+-async fn art(service: State<'_, Service>, path: String, limit: u32) -> Result<String> {
+-    service.art(path, limit).await
+-}
+-#[tauri::command]
+-fn cancel(service: State<'_, Service>) {
+-    service.changes.send_modify(|n| *n = n.wrapping_add(1));
+-}
+-#[tauri::command]
+-async fn browse(
+-    service: State<'_, Service>,
+-    mode: String,
+-    q: String,
+-    page: String,
+-    region: String,
+-    limit: u32,
+-) -> Result<serde_json::Value> {
+-    let mut rx = service.changes.subscribe();
+-    tokio::select! {_=rx.changed()=>Err("Cancelled".into()),r=service.browse(&mode,&q,&page,&region,limit)=>r}
+-}
++
+ #[cfg_attr(mobile, tauri::mobile_entry_point)]
+ pub fn run() {
+     tauri::Builder::default()
+         .plugin(tauri_plugin_dialog::init())
+         .plugin(tauri_plugin_fs::init())
+-        .plugin(tauri_plugin_opener::init())
+         .setup(|app| {
+             let dir = app.path().app_data_dir()?;
+             std::fs::create_dir_all(&dir)?;
+-            app.manage(Service {
+-                db: Db(dir.join("luma.sqlite")),
+-                client: reqwest::Client::builder()
+-                    .timeout(Duration::from_secs(15))
+-                    .redirect(reqwest::redirect::Policy::none())
+-                    .build()?,
+-                changes: watch::channel(0).0,
+-                serial: Mutex::new(()),
+-                artwork: (0..8).map(|_| Mutex::new(())).collect(),
+-            });
++            app.manage(Db(dir.join("luma.sqlite")));
+             Ok(())
+         })
+-        .invoke_handler(tauri::generate_handler![
+-            audio::decode_audio,
+-            embed::player_shell,
+-            library,
+-            clear,
+-            art,
+-            cancel,
+-            durations,
+-            browse
+-        ])
++        .invoke_handler(tauri::generate_handler![audio::decode_audio, library])
+         .run(tauri::generate_context!())
+         .expect("Luma could not start")
+ }
+diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
+index ed7b9b8..0d0ec65 100644
+--- a/src-tauri/tauri.conf.json
++++ b/src-tauri/tauri.conf.json
+@@ -20,7 +20,7 @@
+       }
+     ],
+     "security": {
+-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost blob: https://api.audius.co; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: https:; script-src 'self'; frame-src https://www.youtube.com http://127.0.0.1:*"
++      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost blob: https://api.audius.co; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; media-src 'self' blob: https:; script-src 'self'; frame-src 'none'"
+     }
+   },
+   "bundle": {
+diff --git a/tests/audius.test.js b/tests/audius.test.js
+new file mode 100644
+index 0000000..82ff9a0
+--- /dev/null
++++ b/tests/audius.test.js
+@@ -0,0 +1,41 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { musicPage, streamUrl, artwork, browseMusic } from "../ui/audius.js";
++
++test("public tracks only, with stable metadata", () => {
++  const t = {
++    id: "Ab1",
++    title: "Song",
++    access: { stream: true },
++    is_streamable: true,
++    stream: { url: "temporary" },
++  };
++  const { items } = musicPage(
++    [
++      t,
++      ...[
++        { is_private: true },
++        { is_stream_gated: true },
++        { access: {} },
++        { is_available: false },
++        { is_delete: true },
++        { id: "../x" },
++      ].map((flags) => ({ ...t, ...flags })),
++    ],
++    0,
++  );
++  assert.equal(items.length, 1);
++  assert.ok(!JSON.stringify(items).includes("temporary"));
++  assert.equal(
++    streamUrl(items[0].id),
++    "https://api.audius.co/v1/tracks/Ab1/stream?app_name=LumaMusic",
++  );
++  assert.throws(() => streamUrl("aud_../other"));
++  assert.equal(artwork("javascript:alert(1)"), "");
++});
++test("collection IDs cannot change request paths", async () => {
++  await assert.rejects(
++    browseMusic({ mode: "Artist", q: "../test" }, new AbortController()),
++    /Invalid/,
++  );
++});
+diff --git a/tests/benchmark.py b/tests/benchmark.py
+index 34d4b08..50b864b 100644
+--- a/tests/benchmark.py
++++ b/tests/benchmark.py
+@@ -12,7 +12,8 @@ with sync_playwright() as pw:
+         p=browser.new_page(viewport={'width':1280,'height':1024})
+         p.add_init_script("""window.isTauri=true; window.__TAURI_INTERNALS__={invoke:async(cmd)=>{
+         if(cmd==='library')return JSON.stringify({tracks:Array.from({length:2500},(_,i)=>({id:String(i),title:'Keyword '+i,artist:'Artist '+i,album:'Record '+i}))});
+-        if(cmd==='browse')return {items:[]};}}""")
++        }}""")
++        p.route("https://api.audius.co/**",lambda r:r.fulfill(headers={"Access-Control-Allow-Origin":"*"},json={"data":[]}))
+         p.goto('http://127.0.0.1:'+str(server.server_port))
+         p.locator('[data-do="nav:2"]:visible').first.click()
+         p.wait_for_timeout(400)
+diff --git a/tests/embed.py b/tests/embed.py
+deleted file mode 100644
+index c259935..0000000
+--- a/tests/embed.py
++++ /dev/null
+@@ -1,42 +0,0 @@
+-"""Check the click route and player teardown without contacting YouTube."""
+-from functools import partial
+-from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+-from threading import Thread
+-import os
+-from playwright.sync_api import sync_playwright
+-
+-server=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory='dist'))
+-Thread(target=server.serve_forever,daemon=True).start()
+-with sync_playwright() as pw:
+-    browser=pw.chromium.launch(executable_path=os.getenv('BROWSER'),args=['--disable-gpu'])
+-    p=browser.new_page()
+-    p.set_default_timeout(3500)
+-    p.add_init_script("""window.isTauri=true;window.calls=[];window.__TAURI_INTERNALS__={
+-    invoke:async (cmd,args)=>{calls.push(cmd); if(cmd==='library')return '{}';
+-    if(cmd==='browse')return {items:[{kind:'Video',id:'M7lc1UVf-VE',title:'YouTube API test'}]};}
+-    }""")
+-    p.route('https://www.youtube.com/**',lambda r:r.fulfill(body='<body></body>',content_type='text/html'))
+-    p.goto('http://127.0.0.1:'+str(server.server_port))
+-    p.locator('[data-do="nav:2"]:visible').first.click()
+-    p.click('[data-do="mode:Videos"]')
+-    p.fill('#search','test')
+-    p.press('#search','Enter')
+-    for w,h in [(1190,780),(390,844),(844,390)]:
+-        p.set_viewport_size({'width':w,'height':h})
+-        p.locator('.card').first.click()
+-        frame=p.locator('dialog iframe')
+-        frame.wait_for()
+-        assert frame.get_attribute('src').startswith('https://www.youtube.com/embed/M7lc1UVf-VE?')
+-        box=frame.bounding_box()
+-        print(w,h,box)
+-        assert box['width']>=200 and box['height']>=200 and box['width']<=w
+-        assert not any('open_url' in c for c in p.evaluate('calls'))
+-        assert len(p.context.pages)==1
+-        p.locator('[data-do=close]').click()
+-        frame.wait_for(state='detached')
+-    p.locator('.card').first.click()
+-    p.locator('[data-do^="external:"]').click()
+-    assert any('open_url' in c for c in p.evaluate('calls'))
+-    print('Embedded player route passed')
+-    browser.close()
+-server.shutdown()
+diff --git a/tests/search.test.js b/tests/search.test.js
+index 4525292..fd29d5f 100644
+--- a/tests/search.test.js
++++ b/tests/search.test.js
+@@ -1,6 +1,6 @@
+ import { test } from "node:test";
+ import assert from "node:assert/strict";
+-import { rank, normalize, durationLabel, cleanTitle } from "../ui/search.js";
++import { rank, normalize } from "../ui/search.js";
+ const library = [
+   { title: "Déjà vu (live)", artist: "Test", album: "Archive" },
+   { title: "Déjà vu", artist: "Test", album: "Collection" },
+@@ -18,8 +18,3 @@ test("one typo in longer terms, no short fuzzy guesses", () => {
+   assert.equal(rank(library, "colleciton")[0], library[1]);
+   assert.equal(rank(library, "vx").length, 0);
+ });
+-test("duration and encoded API text", () => {
+-  assert.equal(durationLabel("PT3M4S"), "3:04");
+-  assert.equal(durationLabel("PT1H3S"), "1:00:03");
+-  assert.equal(cleanTitle("a &amp; b &#39;"), "a & b '");
+-});
+diff --git a/tests/search_ui.py b/tests/search_ui.py
+index ef2a985..000d76a 100644
+--- a/tests/search_ui.py
++++ b/tests/search_ui.py
+@@ -1,61 +1,82 @@
+-"""Exercise search, fallback and paging through a controlled Tauri bridge."""
++"""Mobile search, paging, collections, failure recovery and local-only mode."""
+ from functools import partial
+-from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
++from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+ from threading import Thread
++from urllib.parse import parse_qs, urlsplit
+ import os
+ from playwright.sync_api import sync_playwright
+-server=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory='dist'))
+-Thread(target=server.serve_forever,daemon=True).start()
++
++server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory='dist'))
++Thread(target=server.serve_forever, daemon=True).start()
++requests = []
++headers = {'Access-Control-Allow-Origin': '*'}
++track = dict(id='abc', title='Demo', duration=125, is_streamable=True, access={'stream': True})
++
++def respond(route):
++    url = urlsplit(route.request.url)
++    query = parse_qs(url.query)
++    path = url.path
++    requests.append(path)
++    if query.get('query') == ['error']:
++        return route.fulfill(status=429, headers=headers, json={})
++    if path.endswith('/tracks/search'):
++        data = [track] * 20 if query['offset'] == ['0'] else [track, dict(track, id='xyz')]
++    elif path.endswith('/users/search'):
++        data = [dict(id='ABC', name='DJ Demo', handle='demo')]
++    elif path.endswith('/playlists/search'):
++        data = [dict(id='XYZ', playlist_name='Sunday', user={'name': 'DJ Demo'})]
++    elif path in ['/v1/users/ABC/tracks', '/v1/playlists/XYZ/tracks']:
++        data = [dict(track, title='From collection')]
++    else:
++        raise AssertionError(path)
++    route.fulfill(json={'data': data}, headers=headers)
++
+ with sync_playwright() as pw:
+-    b=pw.chromium.launch(executable_path=os.getenv('BROWSER'),args=['--disable-gpu'])
+-    p=b.new_page(viewport={'width':390,'height':844})
+-    errors=[]
+-    p.on('pageerror',lambda e:errors.append(str(e)))
+-    p.set_default_timeout(3500)
+-    p.add_init_script("""window.isTauri=true;window.sent=[];window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
+-       if(cmd==='library')return JSON.stringify({tracks:[{id:'abc',title:'Déjà vu',album:'Collection',artist:'Test'}]});
+-       if(cmd==='durations'){await new Promise(r=>setTimeout(r,250));return {abcdefghijk:'PT2M5S'}}
+-       if(cmd!=='browse')return;
+-       sent.push(args.q);
+-       if(args.q==='slow')await new Promise(r=>setTimeout(r,900));
+-       if(args.q==='error')throw Error('Quota test');
+-       const row={kind:'Video',id:'abcdefghijk',title:args.q+' &amp; result',artist:'Test'};
+-       return {items:args.page?[row,{...row,id:'12345678901'}]:[row],next:args.page?null:'more'}
+-    }}""")
+-    p.goto('http://127.0.0.1:'+str(server.server_port))
+-    p.locator('[data-do="nav:2"]:visible').first.click()
+-    p.click('[data-do="mode:Videos"]')
+-    search=p.locator('#search')
+-    search.fill('slow')
+-    p.wait_for_function('sent.length===1')
++    browser = pw.chromium.launch(executable_path=os.getenv('BROWSER'), args=['--disable-gpu'])
++    p = browser.new_page(viewport={'width': 390, 'height': 844})
++    errors = []
++    p.on('pageerror', lambda e: errors.append(str(e)))
++    p.set_default_timeout(5000)
++    p.route('https://api.audius.co/**', respond)
++    p.add_init_script("""if (!localStorage.luma) localStorage.luma=JSON.stringify({
++      tracks:[{id:'abc',title:'Déjà vu',album:'Collection',artist:'Test'}]})""")
++    p.goto('http://127.0.0.1:' + str(server.server_port))
++    search = p.locator('#search')
+     search.fill('deja')
+     search.press('Enter')
+-    p.wait_for_selector('.row')
+-    p.wait_for_selector('.card')
+-    assert p.locator('.card b').first.inner_text()=='deja & result'
+-    p.wait_for_timeout(1050)
+-    assert '2:05' in p.locator('.card').inner_text()
+-    assert 'slow' not in p.locator('.card').inner_text()
++    p.wait_for_selector('#remoteResults .row')
++    assert '2:05' in p.locator('#remoteResults .row').text_content()
+     p.click('[data-do=more]')
+-    p.wait_for_function('document.querySelectorAll(".card").length===2')
++    p.wait_for_function('document.querySelectorAll("#remoteResults .row").length===2')
+     search.fill('error')
+     search.press('Enter')
+-    p.wait_for_selector('.empty')
+-    assert 'Quota test' in p.locator('.empty').inner_text()
++    p.wait_for_selector('#remoteResults .empty')
++    assert '429' in p.locator('#remoteResults .empty').inner_text()
+     search.fill('deja')
+     search.press('Enter')
+-    p.wait_for_selector('.card')
+-    assert p.evaluate('sent')==['slow','deja','deja','error']
++    p.wait_for_selector('#remoteResults .row')
++    for mode, title in [('Artists', 'DJ Demo'), ('Playlists', 'Sunday')]:
++        p.click('[data-do="mode:' + mode + '"]')
++        p.click('#remoteResults .card')
++        p.wait_for_selector('#remoteResults .row')
++        assert p.locator('article h1').inner_text() == title
++        assert 'From collection' in p.locator('#remoteResults .row').text_content()
++        if mode == 'Artists':
++            p.click('#back button')
++    p.click('[data-do=saveMix]')
++    p.wait_for_selector('[data-do="track:aud_abc"]')
++    p.reload()
++    p.wait_for_selector('.hero')
++    assert p.evaluate("JSON.parse(localStorage.luma).lists[0].ids") == ['aud_abc']
++    p.locator('[data-do="nav:2"]:visible').first.click()
+     p.click('[data-do="mode:Library"]')
++    count = len(requests)
+     search.fill('colleciton')
+     p.wait_for_selector('.row')
+     p.wait_for_timeout(550)
+-    assert len(p.evaluate('sent'))==4
++    assert len(requests) == count
+     assert p.evaluate("document.querySelector('article').scrollWidth<=document.querySelector('article').clientWidth")
+-    search.fill('')
+-    p.wait_for_selector('[data-do="recent:0"]')
+-    p.click('[data-do="forgetSearch"]')
+     assert not errors, errors
+-    print('Search UI test passed')
+-    b.close()
++    print('Search and Audius collections passed')
++    browser.close()
+ server.shutdown()
+diff --git a/ui/audius.js b/ui/audius.js
+index 2103b4b..5592998 100644
+--- a/ui/audius.js
++++ b/ui/audius.js
+@@ -1,9 +1,9 @@
+-const endpoint = "https://api.audius.co/v1/tracks/";
++const endpoint = "https://api.audius.co/v1/";
+ export const isMusicId = (id) =>
+   typeof id === "string" && /^aud_[A-Za-z0-9]+$/.test(id);
+ export function streamUrl(id) {
+   if (!isMusicId(id)) throw Error("Invalid Audius ID");
+-  return endpoint + id.slice(4) + "/stream?app_name=LumaMusic";
++  return endpoint + "tracks/" + id.slice(4) + "/stream?app_name=LumaMusic";
+ }
+ 
+ export function artwork(url) {
+@@ -29,6 +29,8 @@ export function musicPage(data, offset) {
+       t.is_stream_gated ||
+       t.is_available === false ||
+       t.is_unlisted ||
++      t.is_private ||
++      t.is_scheduled_release ||
+       t.is_delete
+     )
+       continue;
+@@ -47,26 +49,78 @@ export function musicPage(data, offset) {
+   return { items, next: data.length === 20 ? String(offset + 20) : "" };
+ }
+ 
+-export async function browseMusic({ q, page }, controller) {
++function collections(data, mode, offset) {
++  if (!Array.isArray(data)) throw Error("Invalid response from Audius.");
++  const artist = mode === "Artists";
++  const items = [];
++  for (const entry of data) {
++    if (
++      typeof entry?.id !== "string" ||
++      !/^[a-zA-Z0-9]+$/.test(entry.id) ||
++      entry.is_deactivated ||
++      entry.is_available === false ||
++      entry.is_private ||
++      entry.is_delete ||
++      entry.is_stream_gated ||
++      entry.is_scheduled_release
++    )
++      continue;
++    const title = artist ? entry.name : entry.playlist_name;
++    if (typeof title !== "string" || !title.trim()) continue;
++    const image = artist ? entry.profile_picture : entry.artwork;
++    items.push({
++      id: entry.id,
++      title,
++      kind: artist ? "Artist" : "Playlist",
++      artist: artist
++        ? "@" + (entry.handle || title)
++        : entry.user?.name || "Audius",
++      art: artwork(image?.["150x150"]),
++      cover: artwork(image?.["480x480"]),
++    });
++  }
++  return { items, next: data.length === 20 ? String(offset + 20) : "" };
++}
++
++export async function browseMusic({ mode, q, page }, controller) {
+   const offset = Number(page) || 0;
+   const params = new URLSearchParams({
+     limit: 20,
+     offset,
+     app_name: "LumaMusic",
+   });
+-  if (q) params.set("query", q);
+-  const timer = setTimeout(() => controller.abort(), 15000);
++  let path;
++  if (mode === "Artist" || mode === "Playlist") {
++    if (!/^[a-zA-Z0-9]+$/.test(q)) throw Error("Invalid Audius collection.");
++    path = (mode === "Artist" ? "users/" : "playlists/") + q + "/tracks";
++  } else {
++    if (q) params.set("query", q);
++    switch (mode) {
++      case "Artists":
++        path = "users/search";
++        break;
++      case "Playlists":
++        path = "playlists/search";
++        break;
++      case "Music":
++        path = q ? "tracks/search" : "tracks/trending";
++        break;
++      default:
++        throw Error("Unknown search type.");
++    }
++  }
++  const timer = setTimeout(() => controller.abort(), 30000);
+   try {
+-    const response = await fetch(
+-      endpoint + (q ? "search" : "trending") + "?" + params,
+-      {
+-        signal: controller.signal,
+-        credentials: "omit",
+-        referrerPolicy: "no-referrer",
+-      },
+-    );
++    const response = await fetch(endpoint + path + "?" + params, {
++      signal: controller.signal,
++      credentials: "omit",
++      referrerPolicy: "no-referrer",
++    });
+     if (!response.ok) throw Error("Audius returned HTTP " + response.status);
+-    return musicPage((await response.json()).data, offset);
++    const { data } = await response.json();
++    return mode === "Artists" || mode === "Playlists"
++      ? collections(data, mode, offset)
++      : musicPage(data, offset);
+   } catch (e) {
+     if (controller.signal.aborted) throw Error("Audius timed out. Try again.");
+     if (e instanceof TypeError)
+diff --git a/ui/main.js b/ui/main.js
+index daf4278..26da0c9 100644
+--- a/ui/main.js
++++ b/ui/main.js
+@@ -1,5 +1,5 @@
+ import { artwork, browseMusic, isMusicId } from "./audius.js";
+-import { rank, normalize, cleanTitle, durationLabel } from "./search.js";
++import { rank, normalize } from "./search.js";
+ import { onBackButtonPress, exit } from "@tauri-apps/api/app";
+ import {
+   House,
+@@ -32,7 +32,6 @@ import {
+   Square,
+   Music2,
+   FileAudio,
+-  ArrowUpRight,
+   Trash2,
+   ArrowUp,
+   ArrowDown,
+@@ -50,7 +49,6 @@ import {
+ } from "lucide";
+ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+ import {
+-  call,
+   native,
+   load,
+   persist,
+@@ -59,7 +57,6 @@ import {
+   media,
+   pick,
+   exportList,
+-  youtube,
+ } from "./platform.js";
+ import { clock, move, lrc, shuffle, playlist } from "./model.js";
+ import { Player } from "./audio.js";
+@@ -137,8 +134,6 @@ const defaults = () => ({
+   collapsed: false,
+   eq: [0, 0, 0, 0, 0],
+   fade: 0,
+-  region: "IN",
+-  limit: 64,
+ });
+ let s = {
+   tracks: [],
+@@ -337,7 +332,7 @@ function go(v, a = "", push = true) {
+   if (v === "Search" && !phrase()) search.focus();
+   if (
+     v === "Discover" ||
+-    v === "Channel" ||
++    v === "Artist" ||
+     v === "Playlist" ||
+     (v === "Search" && search.value.trim())
+   )
+@@ -352,7 +347,7 @@ function back() {
+ }
+ function art(t, large = false) {
+   if (!t) return '<img class="logo" src="logo.svg" alt="">';
+-  if (isMusicId(t.id)) {
++  if (isMusicId(t.id) || t.kind === "Artist" || t.kind === "Playlist") {
+     const src = artwork(large && !s.pref.fast ? t.cover || t.art : t.art);
+     return `<span class="art">${icon(Music2)}${src ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">` : ""}</span>`;
+   }
+@@ -386,10 +381,7 @@ async function loadArt(img) {
+   try {
+     let task = urls.get(k);
+     if (task) urls.delete(k);
+-    else
+-      task = k.startsWith("https://")
+-        ? call("art", { path: k, limit: s.pref.limit })
+-        : media(k).then((b) => (b ? URL.createObjectURL(b) : ""));
++    else task = media(k).then((b) => (b ? URL.createObjectURL(b) : ""));
+     urls.set(k, task);
+     if (urls.size > (s.pref.fast ? 40 : 72)) {
+       const first = urls.keys().next().value;
+@@ -621,9 +613,7 @@ function trackTable(tracks) {
+     )
+   );
+ }
+-let typingFrame = 0,
+-  inFlight = false,
+-  detailJobs = 0;
++let typingFrame = 0;
+ const recentQueries = [],
+   pagesCache = new Map();
+ function phrase() {
+@@ -635,8 +625,6 @@ function stopQuery() {
+   clearTimeout(debounce);
+   cancelAnimationFrame(typingFrame);
+   generation++;
+-  if (native && (inFlight || detailJobs)) call("cancel").catch(() => {});
+-  inFlight = false;
+ }
+ function searchBody() {
+   const q = phrase();
+@@ -686,61 +674,42 @@ function online() {
+   if (view === "Search")
+     return (
+       '<div class="actions filters">' +
+-      ["Music", "Videos", "Artists", "Playlists", "Library"]
++      ["Music", "Artists", "Playlists", "Library"]
+         .map((m) => pill("mode:" + m, null, m, mode === m ? "primary" : ""))
+         .join("") +
+       '</div><section id="matches">' +
+       searchBody() +
+       "</section>"
+     );
+-  return (
+-    (view === "Channel" ? pill("channel", ArrowUpRight, "Open channel") : "") +
+-    '<section id="remoteResults">' +
+-    resultsBody() +
+-    "</section>"
+-  );
+-}
+-function videoResults() {
+-  const head =
+-    "<h2>YouTube · " +
+-    {
+-      Discover: "Trending music",
+-      Channel: "Channel playlists",
+-      Playlist: "Playlist videos",
+-      Search: mode,
+-    }[view] +
+-    "</h2>";
+-  return (
+-    head +
+-    grid(
+-      remote.map((t, i) =>
+-        card(
+-          {
+-            ...t,
+-            title: cleanTitle(t.title),
+-            artist: [cleanTitle(t.artist), durationLabel(t.duration)]
+-              .filter(Boolean)
+-              .join(" · "),
+-          },
+-          "remote:" + i,
+-        ),
+-      ),
+-    )
+-  );
++  return '<section id="remoteResults">' + resultsBody() + "</section>";
+ }
+ function resultsBody() {
+-  const music = view === "Discover" || (view === "Search" && mode === "Music");
++  const music = view !== "Search" || mode === "Music";
+   const html = music
+     ? "<h2>Audius · " +
+       (view === "Discover" ? "Trending music" : "Songs") +
+       "</h2>" +
++      (remote.length && ["Playlist", "Artist"].includes(view)
++        ? '<div class="actions">' +
++          pill(
++            "remote:0",
++            Play,
++            next ? "Play loaded songs" : "Play all",
++            "primary",
++          ) +
++          pill("saveMix", ListMusic, "Save loaded songs") +
++          "</div>"
++        : "") +
+       remote
+         .map(
+           (t, i) =>
+             `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
+         )
+         .join("")
+-    : videoResults();
++    : "<h2>Audius · " +
++      esc(mode) +
++      "</h2>" +
++      grid(remote.map((t, i) => card(t, "remote:" + i)));
+   if (problem)
+     return (
+       html +
+@@ -798,44 +767,15 @@ function typeSearch(immediate = false) {
+     else debounce = setTimeout(() => query(), 400);
+   }
+ }
+-async function fillDurations(items) {
+-  const ids = items
+-    .filter(
+-      (t) => t.kind === "Video" && !t.duration && /^[\w-]{11}$/.test(t.id),
+-    )
+-    .map((t) => t.id);
+-  if (!native || !ids.length) return;
+-  detailJobs++;
+-  try {
+-    const times = await call("durations", { ids, limit: s.pref.limit });
+-    for (const t of items) {
+-      if (!times?.[t.id]) continue;
+-      t.duration = times[t.id];
+-      const i = remote.indexOf(t);
+-      if (i < 0) continue;
+-      const node = $('[data-do="remote:' + i + '"] .label small');
+-      if (node)
+-        node.textContent = [cleanTitle(t.artist), durationLabel(t.duration)]
+-          .filter(Boolean)
+-          .join(" · ");
+-    }
+-  } catch {
+-    /* Supplemental metadata must never hide playable results. */
+-  } finally {
+-    detailJobs--;
+-  }
+-}
+ async function query(more = false) {
+   const isSearch = view === "Search";
+-  const q = isSearch ? phrase() : arg;
++  const q = isSearch ? phrase() : arg?.id || "";
+   if (isSearch && (!q || mode === "Library")) return;
+   const gen = ++generation;
+   const params = {
+     mode: view === "Discover" ? "Music" : isSearch ? mode : view,
+     q,
+     page: more ? next || "" : "",
+-    region: s.pref.region,
+-    limit: s.pref.limit,
+   };
+   const key = JSON.stringify(params);
+   const cached = pagesCache.get(key);
+@@ -851,16 +791,11 @@ async function query(more = false) {
+     let data;
+     if (cached && cached.expires > Date.now()) data = cached.data;
+     else {
+-      if (params.mode === "Music") {
+-        musicRequest = new AbortController();
+-        data = await browseMusic(params, musicRequest);
+-      } else {
+-        inFlight = true;
+-        data = await call("browse", params);
+-      }
++      musicRequest = new AbortController();
++      data = await browseMusic(params, musicRequest);
+       if (gen !== generation) return;
+       pagesCache.set(key, { data, expires: Date.now() + 300000 });
+-      if (pagesCache.size > 20)
++      if (pagesCache.size > (s.pref.fast ? 6 : 20))
+         pagesCache.delete(pagesCache.keys().next().value);
+     }
+     if (gen !== generation) return;
+@@ -870,7 +805,7 @@ async function query(more = false) {
+       recentQueries.unshift(q);
+       recentQueries.length = Math.min(recentQueries.length, 6);
+     }
+-    if (params.mode === "Music") {
++    if (["Music", "Artist", "Playlist"].includes(params.mode)) {
+       // Discard unreferenced results when replacing a search.
+       const keep = referencedIds();
+       for (const t of remote) keep.add(t.id);
+@@ -878,21 +813,25 @@ async function query(more = false) {
+         if (isMusicId(id) && !keep.has(id)) local.delete(id);
+       for (const t of data.items) if (!local.has(t.id)) local.set(t.id, t);
+     }
++    const previousCount = remote.length;
+     const seen = new Set(remote.map((t) => t.id));
+     for (const item of data.items)
+       if (!seen.has(item.id)) {
+         seen.add(item.id);
+         remote.push(item);
+       }
+-    next = data.next;
+-    if (params.mode === "Videos" || params.mode === "Playlist")
+-      fillDurations(data.items);
++    next =
++      more &&
++      remote.length &&
++      data.items.length &&
++      remote.length === previousCount
++        ? ""
++        : data.next;
+   } catch (e) {
+     if (gen === generation) problem = String(e);
+   } finally {
+     if (gen === generation) {
+       busy = false;
+-      inFlight = false;
+       renderRemote();
+     }
+   }
+@@ -900,8 +839,9 @@ async function query(more = false) {
+ function draw() {
+   collection = [];
+   if (view === "Lyrics") activeLine = -1;
+-  const title =
+-    view === "Mix"
++  const title = ["Artist", "Playlist"].includes(view)
++    ? arg.title
++    : view === "Mix"
+       ? list()?.name
+       : view === "album" || view === "artist"
+         ? arg
+@@ -910,7 +850,7 @@ function draw() {
+     (view === "Now Playing" ? "" : "<h1>" + esc(title) + "</h1>") +
+     (view === "Home"
+       ? home()
+-      : ["Discover", "Search", "Playlist", "Channel"].includes(view)
++      : ["Discover", "Search", "Playlist", "Artist"].includes(view)
+         ? online()
+         : view === "Settings"
+           ? settings()
+@@ -1055,10 +995,9 @@ function settings() {
+   return `<section class="panel"><h2>Appearance</h2><div class="actions">${["Glass", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
+ ${field("fast", "Performance mode") + field("compact", "Compact player") + field("auto", "Match playing artwork") + field("accent", "Accent colour", "color") + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
+ ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
+-<h2>Playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
++<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
+ ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
+-<h2>Discovery</h2><label>Country code<input value="${esc(p.region)}" id="region" maxlength="2"></label>
+-${field("limit", "Online cache · MiB", "number", 8, 512)}
++<h2>Audius</h2>
+ <div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults")}</div></section>`;
+ }
+ function popup(html) {
+@@ -1121,44 +1060,6 @@ async function removeData(id) {
+   invalidate(id);
+   await Promise.all([144, 640].map((w) => media(id + ":" + w, null)));
+ }
+-async function showYouTube(track) {
+-  const id = track.id;
+-  if (!/^[A-Za-z0-9_-]{11}$/.test(id))
+-    return toast("Invalid YouTube video ID.");
+-  player.pause();
+-  dialog.classList.add("watch-video");
+-  popup(`<div class="player-head">${label(track)}</div><div class="video-slot"></div>
+-  <div class="player-help"><small>If playback is blocked, try YouTube directly.</small>
+-  ${pill("external:" + id, ArrowUpRight, "Open in YouTube")}</div>`);
+-  const slot = dialog.querySelector(".video-slot");
+-  const frame = document.createElement("iframe");
+-  frame.title = "YouTube · " + track.title;
+-  frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+-  frame.allowFullscreen = true;
+-  frame.referrerPolicy = "strict-origin-when-cross-origin";
+-  dialog.addEventListener(
+-    "close",
+-    () => {
+-      frame.remove();
+-      dialog.classList.remove("watch-video");
+-    },
+-    { once: true },
+-  );
+-  try {
+-    const src =
+-      native && location.protocol === "tauri:"
+-        ? await call("player_shell", { id })
+-        : "https://www.youtube.com/embed/" +
+-          id +
+-          "?autoplay=1&playsinline=1&controls=1";
+-    if (!dialog.open || !slot.isConnected) return;
+-    frame.src = src;
+-    slot.append(frame);
+-  } catch {
+-    slot.textContent = "Could not start the in-app player.";
+-  }
+-}
+-
+ async function action(code) {
+   const [k, ...parts] = code.split(":"),
+     a = parts.join(":"),
+@@ -1197,26 +1098,28 @@ async function action(code) {
+       return draw();
+     case "more":
+       return query(true);
++    case "saveMix": {
++      if (!["Artist", "Playlist"].includes(view) || !remote.length) return;
++      const mix = {
++        id: crypto.randomUUID(),
++        name: arg.title,
++        description: "Audius · " + arg.artist,
++        ids: remote.map((t) => t.id),
++      };
++      s.lists.unshift(mix);
++      save();
++      return go("Mix", mix.id);
++    }
+     case "remote": {
+       if (remote[i]?.kind === "Music") {
+         s.queue = remote.map((t) => t.id);
+         s.random = false;
+         return player.play(remote[i].id);
+       }
+-      const t = {
+-        ...remote[i],
+-        title: cleanTitle(remote[i].title),
+-        artist: cleanTitle(remote[i].artist),
+-      };
+-      if (t.kind === "Video") {
+-        return showYouTube(t);
+-      }
+-      return go(t.kind, t.id);
++      const item = remote[i];
++      if (item) return go(item.kind, item);
++      return;
+     }
+-    case "external":
+-      return youtube(a);
+-    case "channel":
+-      return youtube(arg, true);
+     case "album":
+     case "artist":
+       return go(k, a);
+@@ -1440,8 +1343,6 @@ async function action(code) {
+       break;
+     case "clear":
+       pagesCache.clear();
+-      if (native) await call("clear");
+-      for (const k of urls.keys()) if (k.startsWith("https:")) urls.delete(k);
+       toast("Online cache cleared");
+       break;
+     case "reset":
+@@ -1545,10 +1446,6 @@ document.oninput = (e) => {
+ };
+ document.onchange = (e) => {
+   const el = e.target;
+-  if (el.id === "region")
+-    el.value = s.pref.region = /^[a-z]{2}$/i.test(el.value)
+-      ? el.value.toUpperCase()
+-      : s.pref.region;
+   if (el === search || el.id === "filter") return;
+   if (el.type === "number")
+     el.value = s.pref[el.dataset.pref] = Math.min(
+@@ -1649,10 +1546,8 @@ async function startApp() {
+       ["glass", 20, 95],
+       ["blur", 0, 46],
+       ["fade", 0, 10],
+-      ["limit", 8, 512],
+     ])
+       if (pref[k] < min || pref[k] > max) pref[k] = defaults()[k];
+-    if (!/^[A-Z]{2}$/.test(pref.region)) pref.region = "IN";
+     if (typeof v.volume !== "number" || v.volume < 0 || v.volume > 1)
+       v.volume = 0.75;
+     if (
+diff --git a/ui/platform.js b/ui/platform.js
+index d1a56d3..6ea0124 100644
+--- a/ui/platform.js
++++ b/ui/platform.js
+@@ -2,12 +2,11 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
+ import { open, save } from "@tauri-apps/plugin-dialog";
+ import { readFile, writeFile, stat } from "@tauri-apps/plugin-fs";
+ import { parseBlob } from "music-metadata";
+-import { openUrl } from "@tauri-apps/plugin-opener";
+ export const native = isTauri();
+ export const call = (cmd, args = {}) =>
+   native
+     ? invoke(cmd, args)
+-    : Promise.reject("YouTube discovery requires the native Luma build.");
++    : Promise.reject("This feature requires the native app.");
+ export const load = async () =>
+   JSON.parse(
+     native ? await call("library", { data: null }) : localStorage.luma || "{}",
+@@ -16,12 +15,6 @@ export function persist(data) {
+   if (native) return call("library", { data });
+   localStorage.luma = data;
+ }
+-export function youtube(id, channel = false) {
+-  if (!/^[\w-]{1,128}$/.test(id)) throw Error("Invalid YouTube ID");
+-  const url =
+-    "https://www.youtube.com/" + (channel ? "channel/" : "watch?v=") + id;
+-  return native ? openUrl(url) : window.open(url, "_blank", "noopener");
+-}
+ const db = new Promise((ok, no) => {
+   const req = indexedDB.open("luma", 1);
+   req.onupgradeneeded = () => req.result.createObjectStore("media");
+diff --git a/ui/search.js b/ui/search.js
+index 44de53b..26e9f99 100644
+--- a/ui/search.js
++++ b/ui/search.js
+@@ -66,20 +66,3 @@ export function rank(tracks, query) {
+   }
+   return hits.sort((a, b) => b.score - a.score).map((x) => x.t);
+ }
+-export function cleanTitle(text) {
+-  const refs = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
+-  return String(text ?? "").replace(
+-    /&(amp|quot|apos|lt|gt|nbsp|#\d+|#x[\da-fA-F]+);/g,
+-    (full, k) => {
+-      if (k[0] !== "#") return refs[k];
+-      const n = Number(k.slice(1).replace(/^x/, "0x"));
+-      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : full;
+-    },
+-  );
+-}
+-export function durationLabel(d) {
+-  const parts = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d || "");
+-  if (!parts || d === "PT0S") return "";
+-  const [, h, m = "0", s = "0"] = parts;
+-  return (h ? h + ":" + m.padStart(2, "0") : m) + ":" + s.padStart(2, "0");
+-}
+diff --git a/ui/style.css b/ui/style.css
+index f03720d..9e7c375 100644
+--- a/ui/style.css
++++ b/ui/style.css
+@@ -906,47 +906,6 @@ input::placeholder {
+   color: var(--sub);
+   opacity: 0.86;
+ }
+-dialog.watch-video {
+-  width: min(900px, 96vw);
+-  max-width: 96vw;
+-  max-height: 95vh;
+-  padding: 14px;
+-  overflow: auto;
+-}
+-.watch-video .player-head {
+-  margin: -39px 48px 14px 4px;
+-  min-height: 39px;
+-}
+-.watch-video .video-slot {
+-  background: #000;
+-  display: grid;
+-  place-items: center;
+-  aspect-ratio: 16/9;
+-  min-height: 200px;
+-  min-width: 200px;
+-  width: 100%;
+-  color: white;
+-}
+-.video-slot iframe {
+-  display: block;
+-  width: 100%;
+-  height: 100%;
+-  border: 0;
+-  min-height: 200px;
+-}
+-.player-help {
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-  flex-wrap: wrap;
+-  gap: 10px;
+-  margin: 14px 0 0;
+-}
+-@media (max-height: 500px) {
+-  dialog.watch-video {
+-    width: min(96vw, calc((100vh - 82px) * 1.777 + 30px));
+-  }
+-}
+ /* Glass surfaces. Static highlights stay visible in software mode. */
+ body[data-theme="Glass"] {
+   --ink: #fffaff;
+@@ -1136,7 +1095,7 @@ body.fast #aura:after {
+   overflow-wrap: anywhere;
+ }
+ #remoteResults .card .art {
+-  aspect-ratio: 16 / 10;
++  aspect-ratio: 1;
+   border-radius: 15px;
+ }
+ #remoteResults .card img {

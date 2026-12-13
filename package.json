@@ -16,7 +16,6 @@
     "@tauri-apps/cli": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-fs": "^2.8.0",
-    "@tauri-apps/plugin-opener": "^2.7.3",
     "esbuild": "^0.28.2",
     "lucide": "^1.91.0",
     "music-metadata": "^11.16.1",

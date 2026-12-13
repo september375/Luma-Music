@@ -12,7 +12,8 @@ with sync_playwright() as pw:
         p=browser.new_page(viewport={'width':1280,'height':1024})
         p.add_init_script("""window.isTauri=true; window.__TAURI_INTERNALS__={invoke:async(cmd)=>{
         if(cmd==='library')return JSON.stringify({tracks:Array.from({length:2500},(_,i)=>({id:String(i),title:'Keyword '+i,artist:'Artist '+i,album:'Record '+i}))});
-        if(cmd==='browse')return {items:[]};}}""")
+        }}""")
+        p.route("https://api.audius.co/**",lambda r:r.fulfill(headers={"Access-Control-Allow-Origin":"*"},json={"data":[]}))
         p.goto('http://127.0.0.1:'+str(server.server_port))
         p.locator('[data-do="nav:2"]:visible').first.click()
         p.wait_for_timeout(400)

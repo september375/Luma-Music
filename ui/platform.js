@@ -2,12 +2,11 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readFile, writeFile, stat } from "@tauri-apps/plugin-fs";
 import { parseBlob } from "music-metadata";
-import { openUrl } from "@tauri-apps/plugin-opener";
 export const native = isTauri();
 export const call = (cmd, args = {}) =>
   native
     ? invoke(cmd, args)
-    : Promise.reject("YouTube discovery requires the native Luma build.");
+    : Promise.reject("This feature requires the native app.");
 export const load = async () =>
   JSON.parse(
     native ? await call("library", { data: null }) : localStorage.luma || "{}",
@@ -15,12 +14,6 @@ export const load = async () =>
 export function persist(data) {
   if (native) return call("library", { data });
   localStorage.luma = data;
-}
-export function youtube(id, channel = false) {
-  if (!/^[\w-]{1,128}$/.test(id)) throw Error("Invalid YouTube ID");
-  const url =
-    "https://www.youtube.com/" + (channel ? "channel/" : "watch?v=") + id;
-  return native ? openUrl(url) : window.open(url, "_blank", "noopener");
 }
 const db = new Promise((ok, no) => {
   const req = indexedDB.open("luma", 1);
