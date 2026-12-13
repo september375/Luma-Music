@@ -1,4 +1,4 @@
-import { isMusicId, streamUrl } from "./audius.js";
+import { isMusicId, streamUrl } from "./innertube.js";
 import { media, call, native } from "./platform.js";
 export class Player {
   constructor(state, update, tick, error, lookup, buffering) {
@@ -134,13 +134,12 @@ export class Player {
         this.init();
         await this.ctx?.resume();
       }
+      const url = online ? await streamUrl(id) : null;
       const blob = online ? null : await media(id);
       if (token !== this.token) return;
       if (!online && !blob)
         throw Error("File missing. Import the track again.");
-      a = this.loading = new Audio(
-        online ? streamUrl(id) : URL.createObjectURL(blob),
-      );
+      a = this.loading = new Audio(online ? url : URL.createObjectURL(blob));
       if (online) timer = setTimeout(() => this.release(a), 60000);
       // Play remote media directly so CDN redirects do not silence a Web Audio graph.
       if (this.ctx && !online) {
@@ -239,7 +238,11 @@ export class Player {
       if (token === this.token) {
         this.error(
           online
-            ? "Cannot stream this Audius track. Check your connection or try another song."
+            ? typeof e === "string"
+              ? e
+              : e.name === "Error"
+                ? e.message
+                : "YouTube Music audio unavailable. Try another song."
             : e.message || "Cannot play this format",
         );
         if (fade) s.pref.fade = 0;

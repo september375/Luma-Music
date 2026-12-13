@@ -1,8 +1,29 @@
 mod audio;
 mod database;
-
+mod innertube;
 use database::{Db, Result};
 use tauri::{Manager, State};
+
+#[tauri::command]
+async fn music_browse(
+    music: State<'_, innertube::Music>,
+    mode: String,
+    q: String,
+    page: String,
+) -> Result<serde_json::Value> {
+    let client = music.inner().clone();
+    tauri::async_runtime::spawn(async move { client.browse(&mode, &q, &page).await })
+        .await
+        .map_err(|_| "Could not connect to YouTube Music.")?
+}
+
+#[tauri::command]
+async fn music_audio(music: State<'_, innertube::Music>, id: String) -> Result<serde_json::Value> {
+    let client = music.inner().clone();
+    tauri::async_runtime::spawn(async move { client.audio(&id).await })
+        .await
+        .map_err(|_| "YouTube Music playback unavailable.")?
+}
 
 #[tauri::command]
 async fn library(db: State<'_, Db>, data: Option<String>) -> Result<String> {
@@ -20,10 +41,16 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            app.manage(innertube::client().map_err(std::io::Error::other)?);
             app.manage(Db(dir.join("luma.sqlite")));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![audio::decode_audio, library])
+        .invoke_handler(tauri::generate_handler![
+            audio::decode_audio,
+            library,
+            music_browse,
+            music_audio
+        ])
         .run(tauri::generate_context!())
         .expect("Luma could not start")
 }

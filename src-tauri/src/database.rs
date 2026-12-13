@@ -40,7 +40,10 @@ mod tests {
         let db = Db(std::env::temp_dir().join(format!("luma-{}.sqlite", std::process::id())));
         let data = r#"{"likes":["aud_abc"]}"#;
         db.state(Some(data.into())).unwrap();
-        db.open().unwrap().execute_batch("CREATE TABLE cache(k TEXT);").unwrap();
+        db.open()
+            .unwrap()
+            .execute_batch("CREATE TABLE cache(k TEXT);")
+            .unwrap();
         assert_eq!(db.state(None).unwrap(), data);
         assert!(db.open().unwrap().prepare("SELECT * FROM cache").is_err());
         let _ = std::fs::remove_file(db.0);

@@ -16,6 +16,8 @@ tauri={version="2",features=[]}
 tauri-plugin-dialog="2"
 tauri-plugin-fs="2"
 serde_json="1"
+reqwest={version="0.12",default-features=false,features=["rustls-tls","json"]}
+rustypipe={version="=0.11.4",default-features=false,features=["rustls-tls-webpki-roots"]}
 rusqlite={version="0.37",features=["bundled"]}
 symphonia={version="0.5.5",default-features=false,features=["mp3","aac","isomp4","flac","ogg","vorbis","pcm","wav"]}
 hound="3.5"
@@ -25,3 +27,7 @@ opt-level="s"
 lto="thin"
 strip=true
 codegen-units=1
+
+# QuickJS does not ship generated bindings for Android targets.
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs-sys={version="=0.9.0",features=["bindgen"]}

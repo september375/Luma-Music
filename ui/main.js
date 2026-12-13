@@ -1,4 +1,4 @@
-import { artwork, browseMusic, isMusicId } from "./audius.js";
+import { artwork, browseMusic, isMusicId, isLegacy } from "./innertube.js";
 import { rank, normalize } from "./search.js";
 import { onBackButtonPress, exit } from "@tauri-apps/api/app";
 import {
@@ -461,7 +461,7 @@ function rows(tracks, order = false) {
 }
 function home() {
   const t = byId(s.recent[0]) || s.tracks[0];
-  return `<section class="hero"><canvas></canvas><div><small>${t ? "FROM YOUR LIBRARY" : "LUMA MUSIC"}</small><h2>${esc(t?.title || "Your sound, your space.")}</h2><p>${esc(t ? t.artist : "Bring your collection together or discover music on Audius.")}</p><div class="actions">${t ? pill("play:" + t.id, Play, "Play", "white") : pill("import", Plus, "Import music", "white")}${pill("nav:1", Compass, "Discover")}</div></div>${t ? art(t, true) : ""}</section>
+  return `<section class="hero"><canvas></canvas><div><small>${t ? "FROM YOUR LIBRARY" : "LUMA MUSIC"}</small><h2>${esc(t?.title || "Your sound, your space.")}</h2><p>${esc(t ? t.artist : "Bring your collection together or discover music on YouTube Music.")}</p><div class="actions">${t ? pill("play:" + t.id, Play, "Play", "white") : pill("import", Plus, "Import music", "white")}${pill("nav:1", Compass, "Discover")}</div></div>${t ? art(t, true) : ""}</section>
 <h2>${s.recent.length ? "Recently played" : "Quick access"}</h2>${
     s.recent.length
       ? grid(
@@ -686,8 +686,8 @@ function online() {
 function resultsBody() {
   const music = view !== "Search" || mode === "Music";
   const html = music
-    ? "<h2>Audius · " +
-      (view === "Discover" ? "Trending music" : "Songs") +
+    ? "<h2>YouTube Music · " +
+      (view === "Discover" ? "India top hits" : "Songs") +
       "</h2>" +
       (remote.length && ["Playlist", "Artist"].includes(view)
         ? '<div class="actions">' +
@@ -706,7 +706,7 @@ function resultsBody() {
             `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
         )
         .join("")
-    : "<h2>Audius · " +
+    : "<h2>YouTube Music · " +
       esc(mode) +
       "</h2>" +
       grid(remote.map((t, i) => card(t, "remote:" + i)));
@@ -997,7 +997,7 @@ ${field("fast", "Performance mode") + field("compact", "Compact player") + field
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 <h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
 ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
-<h2>Audius</h2>
+<h2>YouTube Music</h2>
 <div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults")}</div></section>`;
 }
 function popup(html) {
@@ -1067,6 +1067,12 @@ async function action(code) {
     p = list();
   if (dialog.open && !["picture", "removeCover", "check"].includes(k))
     dialog.close();
+  if (["play", "track"].includes(k) && isLegacy(a)) {
+    const old = byId(a);
+    mode = "Music";
+    search.value = [old?.title, old?.artist].filter(Boolean).join(" ");
+    return go("Search");
+  }
   switch (k) {
     case "close":
       return;
@@ -1103,7 +1109,7 @@ async function action(code) {
       const mix = {
         id: crypto.randomUUID(),
         name: arg.title,
-        description: "Audius · " + arg.artist,
+        description: "YouTube Music · " + arg.artist,
         ids: remote.map((t) => t.id),
       };
       s.lists.unshift(mix);
@@ -1217,11 +1223,15 @@ async function action(code) {
     case "all":
     case "track":
     case "mix":
-      s.queue = k === "mix" ? shuffle(collection) : [...collection];
+      s.queue = (k === "mix" ? shuffle(collection) : [...collection]).filter(
+        (id) => !isLegacy(id),
+      );
       s.random = false;
       return player.play(a || s.queue[0]);
     case "play":
-      s.queue = isMusicId(a) ? [...s.recent] : s.tracks.map((t) => t.id);
+      s.queue = isMusicId(a)
+        ? s.recent.filter((id) => !isLegacy(id))
+        : s.tracks.map((t) => t.id);
       return player.play(a);
     case "toggle":
       if (!s.id && !s.queue.length) s.queue = s.tracks.map((t) => t.id);
@@ -1558,6 +1568,12 @@ async function startApp() {
     )
       Object.assign(pref, defaults());
     Object.assign(s, v, { pref });
+    // Retain previous playlist and like metadata without requesting retired streams.
+    s.queue = s.queue.filter((id) => !isLegacy(id));
+    if (isLegacy(s.id)) {
+      s.id = null;
+      s.time = 0;
+    }
     local = new Map(s.tracks.map((t) => [t.id, t]));
     if (Array.isArray(s.online))
       for (const t of s.online)

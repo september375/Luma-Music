@@ -1,6 +1,6 @@
 # Luma Music
 
-Luma plays public Audius tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. Streaming and search run inside the system WebView.
+Luma plays public YouTube Music tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. RustyPipe handles anonymous InnerTube requests in Rust. The WebView plays an audio-only format when available.
 
 **Source release for testing.** Desktop and Android builds have not been compiled or run by the author of this package. Review the verification section before distributing.
 
@@ -17,7 +17,7 @@ The updated workflow uses the SDK manager provided by the GitHub Ubuntu 24.04 ru
 ## Search and glass updates
 
 - Local titles, artists and albums match in any word order. Search handles Latin accents, common typos and transpositions in longer words. Playlist names and playlist contents are searchable. Library mode keeps searches on the device. The last six successful online queries are available in the current session and can be cleared on the blank search screen.
-- Music, Artists and Playlists search Audius. Open an artist or playlist to play its tracks. Load more before saving a larger collection. Save loaded songs creates a local playlist of streaming references that still need internet access.
+- Music, Artists and Playlists search YouTube Music. Open an artist or playlist to play its tracks. Load more before saving a larger collection. Save loaded songs creates a local playlist of streaming references that still need internet access.
 - Glass mode uses the OS WebView backdrop filter where available, plus a simulated reflective rim, highlights and a four-by-four colour field from the current local cover. It does not use proprietary Apple components. Performance mode skips the live filter and colour field. Dark and Light remain available in Settings.
 - Playback position checkpoints use a small WebView local storage entry. Cover and track data retain the existing format.
 
@@ -69,7 +69,7 @@ install -Dm644 luma.desktop ~/.local/share/applications/luma-music.desktop
 
 ### Android
 
-Use Java 21, Python 3, Android Studio command-line tools, Android SDK platform 37, build tools 37.0.0 and NDK 27.2.12479018. Set JAVA_HOME, ANDROID_HOME and NDK_HOME to the installations. Install any additional SDK platform requested by the generated Gradle project. Minimum SDK is 26 and a current Android System WebView is needed.
+Install Clang and libclang for Android QuickJS bindings. Use the NDK sysroot and ABI include path shown in .github/workflows/android.yml. Use Java 21, Python 3, Android Studio command-line tools, Android SDK platform 37, build tools 37.0.0 and NDK 27.2.12479018. Set JAVA_HOME, ANDROID_HOME and NDK_HOME to the installations. Install any additional SDK platform requested by the generated Gradle project. Minimum SDK is 26 and a current Android System WebView is needed.
 
 ```bash
 npm ci
@@ -94,15 +94,15 @@ Copy each APK from src-tauri/gen/android/app/build/outputs/apk before building t
 
 ## Music mode
 
-Discover shows trending tracks from [Audius](https://docs.audius.co/). Search defaults to Music and sends queries to Audius after a 400 ms pause or on Enter. Select Library before typing for local-only search. Music needs internet access. The public endpoints used here require no additional key in testing. Catalog availability and rate limits can change.
+Discover runs the “India top hits” song search on YouTube Music. Search defaults to Music and sends queries to YouTube Music after a 400 ms pause or on Enter. Select Library before typing for local-only search. Music needs internet access. No YouTube Data API key or account is configured. This unofficial interface can change. Restrictions, login requirements and expired media links can prevent playback. Catalog availability and rate limits can change.
 
-Tap a song to stream it in Luma and queue the current results. Likes, playlists and recent plays store track metadata locally. Audio and artwork load from Audius content nodes over HTTPS. Gated songs are excluded. EQ, crossfade and M3U8 export apply to local files only.
+Tap a song to stream it in Luma and queue the current results. Likes, playlists and recent plays store track metadata locally. Media URLs are resolved when playback starts and are never saved to the library. Selecting an older provider track searches for its title and artist. EQ, crossfade and M3U8 export apply to local files only.
 
 Search results stay in memory for five minutes, up to 20 pages or six in performance mode. Clearing the online cache removes those pages. No account sign-in, remote playlist sync or offline stream downloads are included.
 
 ## Verification
 
-Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/audius.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
+Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/innertube.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
 - Ran tests/search_ui.py and tests/embed.py with a simulated Tauri bridge and simulated network data. These check stale responses, failure recovery, pagination, cache reuse, offline-only search and embedded-player behaviour. Use Python Playwright with Chromium installed and run each script after npm run ui.
 Test the APK on a physical device before distributing it. Public tracks can change or become unavailable. Audio output and media controls depend on WebView support.
 - There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline streaming or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
@@ -110,3 +110,7 @@ Test the APK on a physical device before distributing it. Public tracks can chan
 ## Contributing
 
 MIT for Luma code. Dependencies retain their own licenses, including Lucide (see docs/Lucide-LICENSE) and Symphonia (MPL-2.0). Review notices for distribution. Run npm test, cargo fmt --manifest-path src-tauri/Cargo.toml --check and cargo test --locked --manifest-path src-tauri/Cargo.toml --lib. Include the platform, WebView version and reproduction steps with fixes. Keep all private media, tokens and signing material out of commits.
+
+## InnerTube dependency
+
+Luma source retains its MIT notice. RustyPipe 0.11.4 is GPL-3.0. Distribute the combined build under GPLv3 with the corresponding source and license notices. See docs/RustyPipe-GPL-3.txt.
