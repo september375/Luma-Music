@@ -23,12 +23,10 @@ jobs:
       - run: npm test
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
       - name: Build portable executable
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: npm run tauri -- build --no-bundle
       - run: |
           New-Item -ItemType Directory portable
-          Copy-Item src-tauri/target/release/luma-music.exe, windows/Software.cmd, LICENSE, README.md, docs/Lucide-LICENSE portable/
+          Copy-Item src-tauri/target/release/luma-music.exe, windows/Software.cmd, LICENSE, README.md, docs/RustyPipe-GPL-3.txt, docs/Lucide-LICENSE portable/
       - uses: actions/upload-artifact@v4
         with:
           name: Luma-windows-x64
