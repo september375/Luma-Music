@@ -1,6 +1,25 @@
 mod audio;
 mod database;
 mod innertube;
+#[cfg(windows)]
+mod windows_player;
+
+#[cfg(windows)]
+#[tauri::command]
+fn windows_audio(
+    player: State<'_, windows_player::Player>,
+    data: String,
+    events: tauri::ipc::Channel<String>,
+) -> Result<()> {
+    player.control(data, events)
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn windows_audio() -> Result<()> {
+    Err("Windows only.".into())
+}
+
 use database::{Db, Result};
 use tauri::{Manager, State};
 
@@ -55,6 +74,8 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(innertube::client().map_err(std::io::Error::other)?);
+            #[cfg(windows)]
+            app.manage(windows_player::Player::default());
             app.manage(Db(dir.join("luma.sqlite")));
             Ok(())
         })
@@ -63,7 +84,8 @@ pub fn run() {
             library,
             music_browse,
             music_audio,
-            music_part
+            music_part,
+            windows_audio
         ])
         .run(tauri::generate_context!())
         .expect("Luma could not start")

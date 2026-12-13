@@ -1,6 +1,6 @@
 # Luma Music
 
-Luma plays public YouTube Music tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. RustyPipe handles search. On Android, InnerTubeX resolves audio tracks and Media3 ExoPlayer plays them inside Luma. Desktop uses the Rust and WebView path.
+Luma plays public YouTube Music tracks and imported local files. The Tauri 2 shell uses SQLite for library metadata and Symphonia for fallback decoding. RustyPipe handles search. On Android, InnerTubeX resolves audio tracks and Media3 ExoPlayer plays them inside Luma. Windows uses InnerTubeX Desktop and libmpv. Linux uses the Rust and WebView path.
 
 **Source release for testing.** Desktop and Android builds have not been compiled or run by the author of this package. Review the verification section before distributing.
 
@@ -36,12 +36,15 @@ Use current stable Rust via rustup, Node.js 22 with npm, and the [Tauri prerequi
 
 ### Windows 10 / 11 x64
 
-Install Microsoft C++ Build Tools with Desktop development with C++, the Windows SDK, the Rust MSVC toolchain and WebView2 Evergreen Runtime. In PowerShell run
+For the simplest build, run **Luma windows** under GitHub Actions. Extract the complete artifact into a new folder. Keep the `player` folder beside `luma-music.exe`. The runtime is included. You do not need to install Java or mpv to use the artifact.
+
+To build locally, install Microsoft C++ Build Tools with Desktop development with C++, the Windows SDK, the Rust MSVC toolchain, WebView2 Evergreen Runtime, JDK 21, Python 3 and 7-Zip 24.01 or newer. Set JAVA_HOME and put 7z and curl.exe on PATH. Run these commands in PowerShell with a fresh target player directory.
 
 ```powershell
 npm ci
 npm test
 npm run tauri -- build --no-bundle
+python windows/build_player.py src-tauri/target/release/player
 ```
 
 The executable is src-tauri/target/release/luma-music.exe. Place windows/Software.cmd beside it for the optional WebView2 GPU-disabled launcher. App data remains in the user profile. A portable executable still requires WebView2.
@@ -105,7 +108,15 @@ On Android, the app sends a song ID to a native player. InnerTubeX v0.7.0 resolv
 
 If the Android WebView lacks WebMessageListener support, Luma uses the desktop path. The library and both visual themes work the same way in either case. The existing Android workflow runs the preparation script. Rebuild the APK to pick up the Kotlin changes.
 
-### Desktop and WebView fallback
+### Windows playback
+
+For online tracks the Windows build starts one helper process on demand. It uses the shared guest resolver in android/MusicResolver.kt with the desktop InnerTubeX library. Only song IDs and playback controls cross the UI bridge. The native audio decoder reads compressed segments from memory, with two retries for an interrupted transfer. If playback ends early or a previously working link expires, the helper can resolve the track once more and resume around the last known time. A denied initial request or continued refusal can still prevent playback.
+
+The Windows workflow checks dependency hashes, builds the helper and a private Java runtime, then runs an offline test using mpv with silent output. It deliberately interrupts a read around the five-second PCM offset. Playback must recover and advance beyond eleven seconds. This tests decoding and buffering independently of live catalog access and physical speakers. Local files still use the existing player.
+
+The portable build uses [mpv x64](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210), the [Vulkan loader](https://github.com/KhronosGroup/Vulkan-Loader) required by that DLL at load time, and the JVM libraries pinned in windows/deps.lock. Video output is disabled. The player does not require a Vulkan renderer.
+
+### Linux and WebView fallback
 
 For online playback, Rust keeps the client profile used to resolve the song when requesting audio. Supported WebViews play as 512 KiB ranges arrive. Other WebViews buffer the compressed song before playback. The native path accepts up to 12 MiB per format and prefers lower bitrates when needed to fit. Larger streams use the direct player. If a format is unavailable, Luma can try a second compatible format. The player stops on authentication or rate-limit errors. Audio links are short-lived and are never stored in the library.
 
@@ -131,7 +142,7 @@ Open Playlists → Import playlists or use Settings.
 
 ## Verification
 
-Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/android_music.py, tests/innertube.py, tests/progressive.py, tests/playback_recovery.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
+Run `npm test` to bundle the UI and run unit tests. Use Python with Playwright and Chromium to run tests/windows_music.py, tests/android_music.py, tests/innertube.py, tests/progressive.py, tests/playback_recovery.py, tests/personalized.py, tests/search_ui.py and tests/smoke.py. These tests use controlled responses and local audio fixtures. Run tests/android_setup.py with PyYAML to check SDK selection. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` with the native prerequisites installed.
 Test the APK on a physical device before distributing it. Public tracks can change or become unavailable. Audio output and media controls depend on WebView support.
 - There is no guaranteed gapless playback, dedicated MPRIS or Windows SMTC service, Android foreground playback service or custom notification. Media Session hooks depend on the WebView. Android can suspend or terminate playback when backgrounded. There is no runtime app-icon changer, offline streaming or cloud sync. Library metadata is kept in memory and lists grow in 80-row increments without full virtualization. Use modest libraries on low-memory devices.
 

@@ -1,4 +1,5 @@
-import { AndroidAudio } from "./android-audio.js";
+import { windowsBridge } from "./windows-audio.js";
+import { AndroidAudio as NativeAudio } from "./android-audio.js";
 import { matchSong } from "./collections.js";
 import {
   isMusicId,
@@ -84,7 +85,7 @@ export class Player {
     this.tick();
   }
   release(a) {
-    if (a instanceof AndroidAudio) return a.dispose();
+    if (a instanceof NativeAudio) return a.dispose();
     if (a) {
       a.transfer?.abort();
       a.pause();
@@ -129,15 +130,16 @@ export class Player {
     else this.stop();
   }
   async startStream(id, time, token) {
-    if (window.LumaAudio && /^yt_[\w-]{11}$/.test(id)) {
-      // Android owns a single ExoPlayer. Stop the old session before taking
+    const bridge = window.LumaAudio || (this.windows ??= windowsBridge());
+    if (bridge && /^yt_[\w-]{11}$/.test(id)) {
+      // Each native backend owns a single player. Stop the old session before taking
       // the message channel. Late events are scoped to their request ID.
-      if (this.a instanceof AndroidAudio) {
+      if (this.a instanceof NativeAudio) {
         this.release(this.a);
         this.a = null;
       }
-      const audio = (this.loading = new AndroidAudio(
-        window.LumaAudio,
+      const audio = (this.loading = new NativeAudio(
+        bridge,
         id,
         time,
         this.s.volume,

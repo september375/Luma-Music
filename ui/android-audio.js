@@ -1,4 +1,4 @@
-// The channel is installed only on the app's own top-level Android WebView.
+// Shared media controls for the Android and Windows native bridges.
 let sequence = 0;
 export class AndroidAudio {
   constructor(bridge, id, time, volume, stateChanged) {
@@ -34,7 +34,8 @@ export class AndroidAudio {
           break;
         case "error":
           this.paused = true;
-          this.detail = msg.detail || "Android could not play the song.";
+          this.detail =
+            msg.detail || "The native player could not play the song.";
           if (this.waiting) this.finish(Error(this.detail));
           else this.onerror?.();
           break;
@@ -46,7 +47,7 @@ export class AndroidAudio {
     this.ready = new Promise((resolve, reject) => {
       this.waiting = { resolve, reject };
       this.timer = setTimeout(
-        () => this.finish(Error("Android audio timed out.")),
+        () => this.finish(Error("Native audio timed out.")),
         60000,
       );
       this.send("load", { id: id.slice(3), time, volume });

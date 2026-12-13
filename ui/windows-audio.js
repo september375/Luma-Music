@@ -1,0 +1,32 @@
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+
+// Serialize commands so a quick release/next cannot race a pending load.
+// Only the load channel stays open to receive mpv events.
+export function windowsBridge() {
+  if (!isTauri() || !/Windows NT/i.test(navigator.userAgent)) return null;
+  let pending = Promise.resolve();
+  const bridge = {
+    onmessage: null,
+    postMessage(data) {
+      const { request, op } = JSON.parse(data);
+      pending = pending
+        .then(() => {
+          const events = new Channel((line) =>
+            bridge.onmessage?.({ data: line }),
+          );
+          return invoke("windows_audio", { data, events });
+        })
+        .catch((error) => {
+          if (op !== "release")
+            bridge.onmessage?.({
+              data: JSON.stringify({
+                request,
+                event: "error",
+                detail: String(error),
+              }),
+            });
+        });
+    },
+  };
+  return bridge;
+}
