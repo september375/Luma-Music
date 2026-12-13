@@ -1527,3 +1527,14 @@ body[data-theme="Glass"] .greeting .pill:hover{background-color:#ffffff20}
  .shelf-head button{height:34px;width:34px}
 }
 @media(prefers-reduced-motion:reduce){.home-song.buffering .home-play:after{animation:none}}
+
+.record-head{display:flex;align-items:center;gap:clamp(16px,3vw,36px);padding:18px;border-radius:24px;border:1px solid var(--line);background:var(--hover);margin:12px 0 18px}
+body[data-theme="Glass"] .record-head{background:var(--lens),var(--frost);box-shadow:var(--rim),var(--depth)}
+.record-head>.art{width:clamp(82px,22vw,170px)}
+.record-head>div{min-width:0;overflow-wrap:anywhere}
+.record-head h2{margin:5px 0}
+.record-head small{font-size:.7rem;letter-spacing:.17em;font-weight:700}
+.record-head p{margin:0}
+.track-no{width:2em;text-align:center;color:var(--sub);font-variant-numeric:tabular-nums;flex:none}
+.filters{flex-wrap:wrap}
+@media(max-width:540px){.record-head{padding:12px}.record-head h2{font-size:1.2rem}.filters button{font-size:.8rem;padding:6px 8px}}

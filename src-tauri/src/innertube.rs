@@ -4,7 +4,7 @@ use rustypipe::{
     client::RustyPipe,
     model::{
         paginator::{ContinuationEndpoint, Paginator},
-        ArtistItem, MusicPlaylistItem, Thumbnail, TrackItem,
+        AlbumItem, AlbumType, ArtistItem, MusicPlaylistItem, Thumbnail, TrackItem,
     },
     param::Country,
 };
@@ -97,9 +97,28 @@ fn song(t: TrackItem) -> Option<Value> {
         .join(", ");
     Some(
         json!({"id":format!("yt_{}",t.id),"kind":"Music","title":t.name,
-        "artist":artist,"album":t.album.map(|a|a.name).unwrap_or_default(),
+        "artist":artist,"album":t.album.as_ref().map(|a|a.name.as_str()).unwrap_or_default(),
+        "albumId":t.album.as_ref().map(|a|a.id.as_str()).filter(|id|valid_id(id)),
+        "number":t.track_nr,
         "duration":t.duration.unwrap_or(0),"art":image(&t.cover,144),"cover":image(&t.cover,480)}),
     )
+}
+
+fn release_kind(kind: &AlbumType) -> &'static str {
+    match kind {
+        AlbumType::Ep => "EP",
+        AlbumType::Single => "Single",
+        AlbumType::Album => "Album",
+        _ => "Release",
+    }
+}
+
+fn release(a: AlbumItem) -> Option<Value> {
+    if !valid_id(&a.id) { return None; }
+    let artist = a.artists.iter().map(|v|v.name.as_str()).collect::<Vec<_>>().join(", ");
+    Some(json!({"id":a.id,"kind":"Release","title":a.name,"artist":artist,
+        "year":a.year,"type":release_kind(&a.album_type),
+        "art":image(&a.cover,144),"cover":image(&a.cover,480)}))
 }
 
 fn artist(t: ArtistItem) -> Option<Value> {
@@ -131,7 +150,7 @@ impl Music {
         if q.len() > 512
             || q.chars().any(char::is_control)
             || token.len() > 16384
-            || (matches!(mode, "Artist" | "Playlist") && !valid_id(q))
+            || (matches!(mode, "Artist" | "Playlist" | "Release" | "Discography") && !valid_id(q))
         {
             return Err("Invalid music query.".into());
         }
@@ -150,6 +169,10 @@ impl Music {
                         .await
                         .map_err(unavailable)?,
                     song,
+                )),
+                "Albums" => Ok(page(
+                    api.continuation(token, MusicSearch, None).await.map_err(unavailable)?,
+                    release,
                 )),
                 "Artists" => Ok(page(
                     api.continuation(token, MusicSearch, None)
@@ -176,6 +199,32 @@ impl Music {
                     song,
                 ))
             }
+            "Albums" => Ok(page(
+                api.music_search_albums(q).await.map_err(unavailable)?.items,
+                release,
+            )),
+            "Discography" => {
+                let records = api.music_artist_albums(q, None, None).await.map_err(unavailable)?;
+                Ok(json!({"items":records.into_iter().filter_map(release).collect::<Vec<_>>(),"next":""}))
+            }
+            "Release" => {
+                let a = api.music_album(q).await.map_err(unavailable)?;
+                let artist = a.artists.iter().map(|v|v.name.as_str()).collect::<Vec<_>>().join(", ");
+                let meta = json!({"id":a.id,"kind":"Release","title":a.name,"artist":artist,
+                    "type":release_kind(&a.album_type),"year":a.year,
+                    "art":image(&a.cover,144),"cover":image(&a.cover,480)});
+                let items = a.tracks.into_iter().filter_map(song).map(|mut track| {
+                    for field in ["artist", "art", "cover"] {
+                        if track[field].as_str().unwrap_or_default().is_empty() {
+                            track[field] = meta[field].clone();
+                        }
+                    }
+                    track["albumId"] = meta["id"].clone();
+                    track["album"] = meta["title"].clone();
+                    track
+                }).collect::<Vec<_>>();
+                Ok(json!({"items":items, "release":meta, "next":""}))
+            }
             "Artists" => Ok(page(
                 api.music_search_artists(q)
                     .await
@@ -196,15 +245,18 @@ impl Music {
             )),
             "Artist" => {
                 let a = api.music_artist(q, false).await.map_err(unavailable)?;
+                let albums = a.albums.into_iter().filter_map(release).collect::<Vec<_>>();
                 if let Some(id) = a.tracks_playlist_id {
                     if let Ok(p) = api.music_playlist(id).await {
                         if !p.tracks.items.is_empty() {
-                            return Ok(page(p.tracks, song));
+                            let mut result = page(p.tracks, song);
+                            result["albums"] = Value::Array(albums);
+                            return Ok(result);
                         }
                     }
                 }
                 Ok(
-                    json!({"items":a.tracks.into_iter().filter_map(song).collect::<Vec<_>>(),"next":""}),
+                    json!({"albums":albums,"items":a.tracks.into_iter().filter_map(song).collect::<Vec<_>>(),"next":""}),
                 )
             }
             _ => Err("Unknown YouTube Music category.".into()),

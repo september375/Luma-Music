@@ -194,6 +194,7 @@ let view = "Home",
   arg = "",
   mode = "Music",
   musicRequest,
+  releases = [],
   remote = [],
   next = "",
   busy = false,
@@ -331,6 +332,7 @@ function go(v, a = "", push = true) {
   rowLimit = 80;
   if (v === "Discover") pickedSeed = "";
   view = v;
+  releases = [];
   arg = a;
   filter = "";
   if (v !== "Search") search.value = "";
@@ -355,6 +357,8 @@ function go(v, a = "", push = true) {
   if (
     v === "Discover" ||
     v === "Artist" ||
+    v === "Release" ||
+    v === "Discography" ||
     v === "Playlist" ||
     (v === "Search" && search.value.trim())
   )
@@ -369,7 +373,7 @@ function back() {
 }
 function art(t, large = false) {
   if (!t) return '<img class="logo" src="logo.svg" alt="">';
-  if (isMusicId(t.id) || t.kind === "Artist" || t.kind === "Playlist") {
+  if (isMusicId(t.id) || ["Artist", "Playlist", "Release"].includes(t.kind)) {
     const src = artwork(large && !s.pref.fast ? t.cover || t.art : t.art);
     return `<span class="art">${icon(Music2)}${src ? `<img alt="" referrerpolicy="no-referrer" data-cover="${esc(src)}">` : ""}</span>`;
   }
@@ -822,7 +826,7 @@ function online() {
   if (view === "Search")
     return (
       '<div class="actions filters">' +
-      ["Music", "Artists", "Playlists", "Library"]
+      ["Music", "Artists", "Albums", "Playlists", "Library"]
         .map((m) => pill("mode:" + m, null, m, mode === m ? "primary" : ""))
         .join("") +
       '</div><section id="matches">' +
@@ -894,34 +898,84 @@ function cachePage(key, data) {
     pagesCache.delete(pagesCache.keys().next().value);
 }
 
+function albumCard(t, action) {
+  const sub = [
+    t.artist || (view !== "Search" ? arg.title : ""),
+    t.type || "Album",
+    t.year,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return card({ ...t, artist: sub }, action);
+}
+function collectionHead() {
+  if (view === "Discover") return discoverHeader();
+  if (view === "Artist") {
+    const covers = releases
+      .slice(0, 12)
+      .map((a, i) => albumCard(a, "release:" + i))
+      .join("");
+    return (
+      (covers ? shelf("records", "Albums & singles", covers) : "") +
+      '<div class="actions">' +
+      pill("discography", Disc3, "All releases") +
+      "</div>" +
+      (remote.length ? "<h2>Top songs</h2>" : "")
+    );
+  }
+  if (view === "Release") {
+    const sub = [
+      arg.type || "Album",
+      arg.year,
+      remote.length
+        ? remote.length + (remote.length === 1 ? " song" : " songs")
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return `<section class="record-head">${art(arg, true)}<div><small>YOUTUBE MUSIC</small><h2>${esc(arg.artist || "")}</h2><p>${esc(sub)}</p></div></section>`;
+  }
+  return "<h2>YouTube Music · Songs</h2>";
+}
 function resultsBody() {
   if (view === "Discover" && !discoverySeeds().length) return discoverHeader();
-  const music = view !== "Search" || mode === "Music";
+  const music =
+    view !== "Discography" && (view !== "Search" || mode === "Music");
   const html = music
-    ? (view === "Discover"
-        ? discoverHeader()
-        : "<h2>YouTube Music · Songs</h2>") +
-      (remote.length && ["Playlist", "Artist"].includes(view)
+    ? collectionHead() +
+      (remote.length && ["Playlist", "Artist", "Release"].includes(view)
         ? '<div class="actions">' +
           pill(
             "remote:0",
             Play,
-            next ? "Play loaded songs" : "Play all",
+            view === "Release"
+              ? "Play album"
+              : next
+                ? "Play loaded songs"
+                : "Play all",
             "primary",
           ) +
-          pill("saveMix", ListMusic, "Save loaded songs") +
+          pill(
+            "saveMix",
+            ListMusic,
+            view === "Release" ? "Save as playlist" : "Save loaded songs",
+          ) +
           "</div>"
         : "") +
       remote
         .map(
           (t, i) =>
-            `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
+            `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${view === "Release" ? '<span class="track-no">' + esc(t.number || i + 1) + "</span>" : art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
         )
         .join("")
     : "<h2>YouTube Music · " +
-      esc(mode) +
+      esc(view === "Discography" ? "Discography" : mode) +
       "</h2>" +
-      grid(remote.map((t, i) => card(t, "remote:" + i)));
+      grid(
+        remote.map((t, i) =>
+          (t.kind === "Release" ? albumCard : card)(t, "remote:" + i),
+        ),
+      );
   if (problem)
     return (
       html +
@@ -953,7 +1007,7 @@ function resultsBody() {
     html +
     (next
       ? pill("more", ChevronDown, "Load more")
-      : !remote.length
+      : !remote.length && !releases.length
         ? empty("No results", "Try another search or category.")
         : "")
   );
@@ -1027,18 +1081,32 @@ async function query(more = false) {
       remember(recentQueries, q);
       save();
     }
-    if (["Music", "Artist", "Playlist"].includes(params.mode)) {
+    if (view === "Artist" && !more) releases = data.albums || [];
+    if (view === "Release" && data.release)
+      arg = {
+        ...arg,
+        ...data.release,
+        artist: data.release.artist || arg.artist,
+      };
+    if (["Music", "Artist", "Playlist", "Release"].includes(params.mode)) {
       // Discard unreferenced results when replacing a search.
       const keep = referencedIds();
       for (const t of remote) keep.add(t.id);
       for (const id of local.keys())
         if (isMusicId(id) && !keep.has(id)) local.delete(id);
-      for (const t of data.items) if (!local.has(t.id)) local.set(t.id, t);
+      for (const t of data.items) {
+        if (!local.has(t.id)) local.set(t.id, t);
+        else if (t.albumId && !local.get(t.id).albumId)
+          Object.assign(local.get(t.id), {
+            albumId: t.albumId,
+            album: t.album,
+          });
+      }
     }
     const previousCount = remote.length;
     const seen = new Set(remote.map((t) => t.id));
     for (const item of data.items)
-      if (!seen.has(item.id)) {
+      if (view === "Release" || !seen.has(item.id)) {
         seen.add(item.id);
         remote.push(item);
       }
@@ -1063,7 +1131,7 @@ function draw() {
   homeRows.clear();
   collection = [];
   if (view === "Lyrics") activeLine = -1;
-  const title = ["Artist", "Playlist"].includes(view)
+  const title = ["Artist", "Playlist", "Release", "Discography"].includes(view)
     ? arg.title
     : view === "Mix"
       ? list()?.name
@@ -1076,7 +1144,14 @@ function draw() {
       : "<h1>" + esc(title) + "</h1>") +
     (view === "Home"
       ? home()
-      : ["Discover", "Search", "Playlist", "Artist"].includes(view)
+      : [
+            "Discover",
+            "Search",
+            "Playlist",
+            "Artist",
+            "Release",
+            "Discography",
+          ].includes(view)
         ? online()
         : view === "Settings"
           ? settings()
@@ -1264,6 +1339,9 @@ function menu(id) {
       pill("enqueue:" + id, ListEnd, "Add to queue") +
       pill("after:" + id, SkipForward, "Play next") +
       pill("choose:" + id, ListMusic, "Add to playlist") +
+      (t.albumId && view !== "Release"
+        ? pill("openRecord:" + id, Disc3, "Go to album")
+        : "") +
       (["Mix", "Playback Queue"].includes(view)
         ? pill(
             "remove:" + id,
@@ -1573,8 +1651,29 @@ async function action(code) {
       return draw();
     case "more":
       return query(true);
+    case "discography":
+      return go("Discography", arg);
+    case "release":
+      if (releases[i])
+        return go("Release", {
+          ...releases[i],
+          artist: releases[i].artist || arg.title,
+        });
+      return;
+    case "openRecord": {
+      const t = byId(a);
+      if (t?.albumId)
+        return go("Release", {
+          ...t,
+          id: t.albumId,
+          title: t.album || "Album",
+          kind: "Release",
+        });
+      return;
+    }
     case "saveMix": {
-      if (!["Artist", "Playlist"].includes(view) || !remote.length) return;
+      if (!["Artist", "Playlist", "Release"].includes(view) || !remote.length)
+        return;
       const mix = {
         id: crypto.randomUUID(),
         name: arg.title,
@@ -1592,6 +1691,8 @@ async function action(code) {
         return player.play(remote[i].id);
       }
       const item = remote[i];
+      if (item?.kind === "Release" && view === "Discography")
+        return go("Release", { ...item, artist: item.artist || arg.title });
       if (item) return go(item.kind, item);
       return;
     }
