@@ -12,6 +12,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -27,6 +31,8 @@ jobs:
       - run: |
           New-Item -ItemType Directory portable
           Copy-Item src-tauri/target/release/luma-music.exe, windows/Software.cmd, LICENSE, README.md, docs/RustyPipe-GPL-3.txt, docs/Lucide-LICENSE portable/
+      - name: Bundle InnerTubeX, mpv and runtime and test interrupted playback
+        run: python windows/build_player.py portable/player
       - uses: actions/upload-artifact@v4
         with:
           name: Luma-windows-x64
