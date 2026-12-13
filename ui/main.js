@@ -1,3 +1,4 @@
+import { artwork, browseMusic, isMusicId } from "./audius.js";
 import { rank, normalize, cleanTitle, durationLabel } from "./search.js";
 import { onBackButtonPress, exit } from "@tauri-apps/api/app";
 import {
@@ -156,15 +157,27 @@ let saveTimer,
   readonly = false,
   chain = Promise.resolve();
 function toast(t) {
+  delete $("output").dataset.loading;
   $("output").textContent = String(t);
   $("output").className = "show";
   clearTimeout(notice);
   notice = setTimeout(() => ($("output").className = ""), 4400);
 }
+function referencedIds() {
+  return new Set([
+    s.id,
+    ...s.queue,
+    ...s.recent,
+    ...s.likes,
+    ...s.lists.flatMap((p) => p.ids),
+  ]);
+}
 function saveNow() {
   clearTimeout(saveTimer);
   if (readonly) return;
   savePosition();
+  const keep = referencedIds();
+  s.online = ids([...keep].filter(isMusicId));
   const data = JSON.stringify(s);
   chain = chain.then(() => persist(data)).catch(toast);
 }
@@ -175,7 +188,8 @@ function save() {
 let rowLimit = 80;
 let view = "Home",
   arg = "",
-  mode = "Videos",
+  mode = "Music",
+  musicRequest,
   remote = [],
   next = "",
   busy = false,
@@ -206,6 +220,18 @@ const player = new Player(
   tick,
   toast,
   (id) => local.get(id),
+  (id) => {
+    const output = $("output");
+    if (id) {
+      clearTimeout(notice);
+      output.textContent = "Loading " + local.get(id)?.title + "…";
+      output.className = "show";
+      output.dataset.loading = "true";
+    } else if (output.dataset.loading) {
+      delete output.dataset.loading;
+      output.className = "";
+    }
+  },
 );
 const byId = (id) => local.get(id),
   ids = (arr) => arr.map(byId).filter(Boolean),
@@ -319,13 +345,17 @@ function go(v, a = "", push = true) {
 }
 function back() {
   if (dialog.open) return dialog.close();
-  const [v, a, q, m] = historyStack.pop() || ["Home", "", "", "Videos"];
+  const [v, a, q, m] = historyStack.pop() || ["Home", "", "", "Music"];
   mode = m;
   search.value = q;
   go(v, a, false);
 }
 function art(t, large = false) {
   if (!t) return '<img class="logo" src="logo.svg" alt="">';
+  if (isMusicId(t.id)) {
+    const src = artwork(large && !s.pref.fast ? t.cover || t.art : t.art);
+    return `<span class="art">${icon(Music2)}${src ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">` : ""}</span>`;
+  }
   const key =
     t.art || (t.color && t.id + ":" + (large && !s.pref.fast ? 640 : 144));
 
@@ -439,7 +469,7 @@ function rows(tracks, order = false) {
 }
 function home() {
   const t = byId(s.recent[0]) || s.tracks[0];
-  return `<section class="hero"><canvas></canvas><div><small>${t ? "FROM YOUR LIBRARY" : "LUMA MUSIC"}</small><h2>${esc(t?.title || "Your sound, your space.")}</h2><p>${esc(t ? t.artist : "Bring your collection together or discover music on YouTube.")}</p><div class="actions">${t ? pill("play:" + t.id, Play, "Play", "white") : pill("import", Plus, "Import music", "white")}${pill("nav:1", Compass, "Discover")}</div></div>${t ? art(t, true) : ""}</section>
+  return `<section class="hero"><canvas></canvas><div><small>${t ? "FROM YOUR LIBRARY" : "LUMA MUSIC"}</small><h2>${esc(t?.title || "Your sound, your space.")}</h2><p>${esc(t ? t.artist : "Bring your collection together or discover music on Audius.")}</p><div class="actions">${t ? pill("play:" + t.id, Play, "Play", "white") : pill("import", Plus, "Import music", "white")}${pill("nav:1", Compass, "Discover")}</div></div>${t ? art(t, true) : ""}</section>
 <h2>${s.recent.length ? "Recently played" : "Quick access"}</h2>${
     s.recent.length
       ? grid(
@@ -532,7 +562,10 @@ function localPage() {
       );
     head = `<div class="mix">${art(p, true)}<div><p>${esc(p.description)}</p><div class="actions">${pill("edit", Pencil, "Edit") + pill("append", Plus, "Add songs") + btn("export", Download, "Export M3U8") + btn("delete", Trash2, "Delete playlist")}</div></div></div><input id="filter" placeholder="Search this playlist" value="${esc(filter)}">`;
   }
-  if (!s.tracks.length)
+  if (
+    !s.tracks.length &&
+    !["Mix", "Liked Songs", "Recently Played", "Playback Queue"].includes(view)
+  )
     return (
       head +
       empty(
@@ -597,6 +630,8 @@ function phrase() {
   return search.value.trim().replace(/\s+/g, " ");
 }
 function stopQuery() {
+  musicRequest?.abort();
+  musicRequest = null;
   clearTimeout(debounce);
   cancelAnimationFrame(typingFrame);
   generation++;
@@ -641,7 +676,7 @@ function searchBody() {
   if (mode === "Library")
     return (
       localResults ||
-      empty("No local matches", "Try fewer words or search YouTube.")
+      empty("No local matches", "Try fewer words or search Music.")
     );
   return (
     localResults + '<section id="remoteResults">' + resultsBody() + "</section>"
@@ -651,7 +686,7 @@ function online() {
   if (view === "Search")
     return (
       '<div class="actions filters">' +
-      ["Videos", "Artists", "Playlists", "Library"]
+      ["Music", "Videos", "Artists", "Playlists", "Library"]
         .map((m) => pill("mode:" + m, null, m, mode === m ? "primary" : ""))
         .join("") +
       '</div><section id="matches">' +
@@ -665,7 +700,7 @@ function online() {
     "</section>"
   );
 }
-function resultsBody() {
+function videoResults() {
   const head =
     "<h2>YouTube · " +
     {
@@ -675,7 +710,7 @@ function resultsBody() {
       Search: mode,
     }[view] +
     "</h2>";
-  let html =
+  return (
     head +
     grid(
       remote.map((t, i) =>
@@ -690,7 +725,22 @@ function resultsBody() {
           "remote:" + i,
         ),
       ),
-    );
+    )
+  );
+}
+function resultsBody() {
+  const music = view === "Discover" || (view === "Search" && mode === "Music");
+  const html = music
+    ? "<h2>Audius · " +
+      (view === "Discover" ? "Trending music" : "Songs") +
+      "</h2>" +
+      remote
+        .map(
+          (t, i) =>
+            `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
+        )
+        .join("")
+    : videoResults();
   if (problem)
     return (
       html +
@@ -704,7 +754,7 @@ function resultsBody() {
       "</div>"
     );
   if (view === "Search" && phrase().length === 1 && !remote.length && !searched)
-    return html + "<p>Press Enter to search YouTube for one character.</p>";
+    return html + "<p>Press Enter to search for one character.</p>";
   return (
     html +
     (next
@@ -718,6 +768,7 @@ function renderRemote() {
   const box = $("#remoteResults");
   if (!box) return;
   box.innerHTML = resultsBody();
+  highlight();
   watch(box);
 }
 let searched = false;
@@ -780,7 +831,7 @@ async function query(more = false) {
   if (isSearch && (!q || mode === "Library")) return;
   const gen = ++generation;
   const params = {
-    mode: view === "Discover" ? "Trending" : isSearch ? mode : view,
+    mode: view === "Discover" ? "Music" : isSearch ? mode : view,
     q,
     page: more ? next || "" : "",
     region: s.pref.region,
@@ -800,8 +851,13 @@ async function query(more = false) {
     let data;
     if (cached && cached.expires > Date.now()) data = cached.data;
     else {
-      inFlight = true;
-      data = await call("browse", params);
+      if (params.mode === "Music") {
+        musicRequest = new AbortController();
+        data = await browseMusic(params, musicRequest);
+      } else {
+        inFlight = true;
+        data = await call("browse", params);
+      }
       if (gen !== generation) return;
       pagesCache.set(key, { data, expires: Date.now() + 300000 });
       if (pagesCache.size > 20)
@@ -813,6 +869,14 @@ async function query(more = false) {
       if (ix >= 0) recentQueries.splice(ix, 1);
       recentQueries.unshift(q);
       recentQueries.length = Math.min(recentQueries.length, 6);
+    }
+    if (params.mode === "Music") {
+      // Discard unreferenced results when replacing a search.
+      const keep = referencedIds();
+      for (const t of remote) keep.add(t.id);
+      for (const id of local.keys())
+        if (isMusicId(id) && !keep.has(id)) local.delete(id);
+      for (const t of data.items) if (!local.has(t.id)) local.set(t.id, t);
     }
     const seen = new Set(remote.map((t) => t.id));
     for (const item of data.items)
@@ -910,7 +974,7 @@ function bar() {
     ? `<button class="summary" data-do="now">${art(t)}${label(t)}</button>${like(t.id)}<div class="center">${controls()}${progress()}</div><div class="tools">${volume() + btn("nav:9", ListEnd, "Playback queue") + btn("now", Expand, "Now playing") + btn("mini", mini ? Maximize2 : Minimize2, mini ? "Restore" : "Mini player")}</div>`
     : '<div class="summary">' +
       art() +
-      "<b>Local player</b></div>" +
+      "<b>Luma Music</b></div>" +
       pill("import", FileAudio, "Choose audio");
   watch($("footer"));
   tick();
@@ -1038,7 +1102,9 @@ function menu(id) {
             "Remove from " + (view === "Mix" ? "playlist" : "queue"),
           )
         : "") +
-      pill("forget:" + id, Trash2, "Remove from library"),
+      (isMusicId(id)
+        ? ""
+        : pill("forget:" + id, Trash2, "Remove from library")),
   );
 }
 function ordering() {
@@ -1059,8 +1125,6 @@ async function showYouTube(track) {
   const id = track.id;
   if (!/^[A-Za-z0-9_-]{11}$/.test(id))
     return toast("Invalid YouTube video ID.");
-  player.token++;
-  player.pending = false;
   player.pause();
   dialog.classList.add("watch-video");
   popup(`<div class="player-head">${label(track)}</div><div class="video-slot"></div>
@@ -1134,6 +1198,11 @@ async function action(code) {
     case "more":
       return query(true);
     case "remote": {
+      if (remote[i]?.kind === "Music") {
+        s.queue = remote.map((t) => t.id);
+        s.random = false;
+        return player.play(remote[i].id);
+      }
       const t = {
         ...remote[i],
         title: cleanTitle(remote[i].title),
@@ -1222,7 +1291,11 @@ async function action(code) {
       save();
       return go("Playlists");
     case "export":
-      return exportList(ids(p.ids));
+      if (p.ids.length && p.ids.every(isMusicId))
+        return toast("M3U8 export needs at least one local file.");
+      if (p.ids.some(isMusicId))
+        toast("M3U8 export only includes local files.");
+      return exportList(ids(p.ids.filter((id) => !isMusicId(id))));
     case "m3u":
       return pick(["m3u", "m3u8"], false, async (f) => {
         if (f.size > 1000000) throw Error("Playlist too large");
@@ -1245,7 +1318,7 @@ async function action(code) {
       s.random = false;
       return player.play(a || s.queue[0]);
     case "play":
-      s.queue = s.tracks.map((t) => t.id);
+      s.queue = isMusicId(a) ? [...s.recent] : s.tracks.map((t) => t.id);
       return player.play(a);
     case "toggle":
       if (!s.id && !s.queue.length) s.queue = s.tracks.map((t) => t.id);
@@ -1591,6 +1664,9 @@ async function startApp() {
       Object.assign(pref, defaults());
     Object.assign(s, v, { pref });
     local = new Map(s.tracks.map((t) => [t.id, t]));
+    if (Array.isArray(s.online))
+      for (const t of s.online)
+        if (isMusicId(t?.id) && typeof t.title === "string") local.set(t.id, t);
     try {
       const pos = JSON.parse(localStorage.getItem("luma-position"));
       if (

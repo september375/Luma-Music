@@ -23,7 +23,8 @@ with sync_playwright() as pw:
        return {items:args.page?[row,{...row,id:'12345678901'}]:[row],next:args.page?null:'more'}
     }}""")
     p.goto('http://127.0.0.1:'+str(server.server_port))
-    p.wait_for_selector('.hero')
+    p.locator('[data-do="nav:2"]:visible').first.click()
+    p.click('[data-do="mode:Videos"]')
     search=p.locator('#search')
     search.fill('slow')
     p.wait_for_function('sent.length===1')

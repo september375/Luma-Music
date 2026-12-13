@@ -1,6 +1,8 @@
+import { isMusicId, streamUrl } from "./audius.js";
 import { media, call, native } from "./platform.js";
 export class Player {
-  constructor(state, update, tick, error, lookup) {
+  constructor(state, update, tick, error, lookup, buffering) {
+    this.buffering = buffering;
     this.lookup = lookup;
     this.s = state;
     this.update = update;
@@ -50,16 +52,21 @@ export class Player {
     if (this.out) {
       this.out.gain.value = this.s.volume;
       this.filters.forEach((f, i) => (f.gain.value = this.s.pref.eq[i]));
-    } else if (this.a) this.a.volume = this.s.volume;
+    }
+    if (this.a && !this.a.g) this.a.volume = this.s.volume;
   }
   pause() {
+    this.token++;
+    this.pending = false;
+    this.buffering(null);
+    this.release(this.loading);
+    this.loading = null;
     this.a?.pause();
     this.release(this.old);
     this.old = null;
     this.update();
   }
   stop() {
-    this.token++;
     this.pause();
     this.seek(0);
     this.update();
@@ -74,7 +81,7 @@ export class Player {
       a.pause();
       a.g?.disconnect();
       a.node?.disconnect();
-      URL.revokeObjectURL(a.src);
+      if (a.src.startsWith("blob:")) URL.revokeObjectURL(a.src);
       a.removeAttribute("src");
       a.load();
     }
@@ -115,27 +122,44 @@ export class Player {
     if (!id) return this.error("Import a song to start listening.");
     const token = ++this.token,
       s = this.s;
+    this.release(this.loading);
+    this.loading = null;
     this.pending = true;
+    const online = isMusicId(id);
+    this.buffering(online ? id : null);
+    let timer;
     let a;
     try {
-      this.init();
-      await this.ctx?.resume();
-      const blob = await media(id);
+      if (!online) {
+        this.init();
+        await this.ctx?.resume();
+      }
+      const blob = online ? null : await media(id);
       if (token !== this.token) return;
-      if (!blob) throw Error("File missing. Import the track again.");
-      a = new Audio(URL.createObjectURL(blob));
-      if (this.ctx) {
+      if (!online && !blob)
+        throw Error("File missing. Import the track again.");
+      a = this.loading = new Audio(
+        online ? streamUrl(id) : URL.createObjectURL(blob),
+      );
+      if (online) timer = setTimeout(() => this.release(a), 60000);
+      // Play remote media directly so CDN redirects do not silence a Web Audio graph.
+      if (this.ctx && !online) {
         a.node = this.ctx.createMediaElementSource(a);
         a.g = this.ctx.createGain();
         a.node.connect(a.g);
         a.g.connect(this.out);
-        if (fade) a.g.gain.value = 0;
+        if (fade && this.a?.g) a.g.gain.value = 0;
       } else a.volume = s.volume;
       if (time) a.currentTime = time;
       try {
         await a.play();
       } catch (e) {
-        if (!native || blob.size > 33554432 || e.name !== "NotSupportedError")
+        if (
+          online ||
+          !native ||
+          blob.size > 33554432 ||
+          e.name !== "NotSupportedError"
+        )
           throw e;
         const wav = await call(
           "decode_audio",
@@ -191,16 +215,17 @@ export class Player {
         const left = a.duration - a.currentTime,
           f = s.pref.fade;
         if (
-          this.ctx &&
+          a.g &&
           f &&
           !this.pending &&
           !a.paused &&
           a.duration > 2 * f &&
           left > 0 &&
-          left <= f &&
-          this.next(1, true)
-        )
-          this.step(1, true, left);
+          left <= f
+        ) {
+          const next = this.next(1, true);
+          if (next && !isMusicId(next)) this.play(next, 0, left);
+        }
       };
       a.onended = () => {
         if (a === this.a && !this.pending) this.step(1, true);
@@ -212,11 +237,20 @@ export class Player {
     } catch (e) {
       if (a && a !== this.a) this.release(a);
       if (token === this.token) {
-        this.error(e.message || "Cannot play this format");
+        this.error(
+          online
+            ? "Cannot stream this Audius track. Check your connection or try another song."
+            : e.message || "Cannot play this format",
+        );
         if (fade) s.pref.fade = 0;
       }
     } finally {
-      if (token === this.token) this.pending = false;
+      clearTimeout(timer);
+      if (token === this.token) {
+        this.pending = false;
+        this.buffering(null);
+        this.loading = null;
+      }
     }
   }
 }

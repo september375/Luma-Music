@@ -17,9 +17,12 @@ with sync_playwright() as pw:
     }""")
     p.route('https://www.youtube.com/**',lambda r:r.fulfill(body='<body></body>',content_type='text/html'))
     p.goto('http://127.0.0.1:'+str(server.server_port))
+    p.locator('[data-do="nav:2"]:visible').first.click()
+    p.click('[data-do="mode:Videos"]')
+    p.fill('#search','test')
+    p.press('#search','Enter')
     for w,h in [(1190,780),(390,844),(844,390)]:
         p.set_viewport_size({'width':w,'height':h})
-        p.locator('[data-do="nav:1"]:visible').first.click()
         p.locator('.card').first.click()
         frame=p.locator('dialog iframe')
         frame.wait_for()
