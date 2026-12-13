@@ -1,7 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readFile, writeFile, stat } from "@tauri-apps/plugin-fs";
-import { parseBlob } from "music-metadata";
 export const native = isTauri();
 export const call = (cmd, args = {}) =>
   native
@@ -167,6 +166,7 @@ export async function cover(blob, id) {
 export async function song(file) {
   if (file.size > 134217728 || !file.size)
     throw Error("Choose nonempty audio under 128 MiB.");
+  const { parseBlob } = await import("music-metadata");
   const m = await parseBlob(file, { duration: true }).catch(() => null);
   if (!m && !file.type.startsWith("audio/"))
     throw Error("Unsupported audio file");

@@ -9,5 +9,6 @@ await build({
   format: "esm",
   target: "es2021",
   minify: true,
-  outfile: "dist/main.js",
+  outdir: "dist",
+  splitting: true,
 });

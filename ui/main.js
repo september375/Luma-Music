@@ -369,7 +369,7 @@ function art(t, large = false) {
   if (!t) return '<img class="logo" src="logo.svg" alt="">';
   if (isMusicId(t.id) || t.kind === "Artist" || t.kind === "Playlist") {
     const src = artwork(large && !s.pref.fast ? t.cover || t.art : t.art);
-    return `<span class="art">${icon(Music2)}${src ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">` : ""}</span>`;
+    return `<span class="art">${icon(Music2)}${src ? `<img alt="" referrerpolicy="no-referrer" data-cover="${esc(src)}">` : ""}</span>`;
   }
   const key =
     t.art || (t.color && t.id + ":" + (large && !s.pref.fast ? 640 : 144));
@@ -385,7 +385,7 @@ const urls = new Map(),
   observed = new Set();
 let loads = 0;
 function drain() {
-  while (loads < (s.pref.fast ? 3 : 5) && waiting.size) {
+  while (loads < (s.pref.fast ? 2 : 3) && waiting.size) {
     const img = waiting.values().next().value;
     waiting.delete(img);
     if (!img.isConnected) continue;
@@ -396,6 +396,18 @@ function drain() {
     });
   }
 }
+function trimArt(limit) {
+  while (urls.size > limit) {
+    const first = urls.keys().next().value;
+    const task = urls.get(first);
+    urls.delete(first);
+    task
+      .then((u) => {
+        if (u.startsWith("blob:")) URL.revokeObjectURL(u);
+      })
+      .catch(() => {});
+  }
+}
 async function loadArt(img) {
   const k = img.dataset.key;
   try {
@@ -403,16 +415,7 @@ async function loadArt(img) {
     if (task) urls.delete(k);
     else task = media(k).then((b) => (b ? URL.createObjectURL(b) : ""));
     urls.set(k, task);
-    if (urls.size > (s.pref.fast ? 40 : 72)) {
-      const first = urls.keys().next().value;
-      urls
-        .get(first)
-        .then((u) => {
-          if (u.startsWith("blob:")) URL.revokeObjectURL(u);
-        })
-        .catch(() => {});
-      urls.delete(first);
-    }
+    trimArt(s.pref.fast ? 12 : 24);
     const u = await task;
     if (img.isConnected && img.dataset.key === k && img.dataset.visible && u)
       img.src = u;
@@ -424,11 +427,15 @@ const observer = new IntersectionObserver(
   (entries) => {
     for (const e of entries) {
       const img = e.target;
-      if (!e.isIntersecting) {
+      if (!img.isConnected || document.hidden || !e.isIntersecting) {
         waiting.delete(img);
         delete img.dataset.visible;
         img.removeAttribute("src");
       } else if (!img.hasAttribute("src")) {
+        if (img.dataset.cover) {
+          img.src = img.dataset.cover;
+          continue;
+        }
         img.dataset.visible = "1";
         waiting.add(img);
       }
@@ -444,7 +451,7 @@ function watch(root = article) {
       observed.delete(img);
       waiting.delete(img);
     }
-  for (const img of root.querySelectorAll("img[data-key]"))
+  for (const img of root.querySelectorAll("img[data-key], img[data-cover]"))
     if (!observed.has(img)) {
       img.decoding = "async";
       observed.add(img);
@@ -763,7 +770,7 @@ async function discoverPage(gen) {
 }
 function cachePage(key, data) {
   pagesCache.set(key, { data, expires: Date.now() + 300000 });
-  while (pagesCache.size > (s.pref.fast ? 6 : 20))
+  while (pagesCache.size > (s.pref.fast ? 3 : 8))
     pagesCache.delete(pagesCache.keys().next().value);
 }
 
@@ -1855,8 +1862,20 @@ onresize = () => {
 onpagehide = saveNow;
 document.onvisibilitychange = () => {
   document.body.classList.toggle("hidden", document.hidden);
-  if (document.hidden) saveNow();
-  else tick();
+  if (document.hidden) {
+    saveNow();
+    waiting.clear();
+    for (const img of observed) {
+      delete img.dataset.visible;
+      img.removeAttribute("src");
+    }
+    trimArt(0);
+    pagesCache.clear();
+  } else {
+    observer.disconnect();
+    for (const img of observed) observer.observe(img);
+    tick();
+  }
 };
 async function startApp() {
   try {

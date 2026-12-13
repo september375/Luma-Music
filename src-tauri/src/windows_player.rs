@@ -46,7 +46,10 @@ impl Session {
         let mut process = cmd
             .current_dir(&dir)
             .args([
-                "-Xms16m",
+                "-Xms8m",
+                "-XX:TieredStopAtLevel=1",
+                "-XX:MinHeapFreeRatio=15",
+                "-XX:MaxHeapFreeRatio=35",
                 "-Xmx128m",
                 "-XX:+UseSerialGC",
                 "-Dfile.encoding=UTF-8",
