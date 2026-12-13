@@ -39,12 +39,27 @@ jobs:
           ndk=27.2.12479018
           missing=()
           [[ -x "$sdk/platform-tools/adb" ]] || missing+=("platform-tools")
-          [[ -f "$sdk/platforms/android-37/android.jar" ]] || missing+=("platforms;android-37")
           [[ -x "$sdk/build-tools/37.0.0/apksigner" ]] || missing+=("build-tools;37.0.0")
           [[ -f "$sdk/ndk/$ndk/source.properties" ]] || missing+=("ndk;$ndk")
           if (( ${#missing[@]} )); then
             "$manager" --sdk_root="$sdk" "${missing[@]}"
           fi
+          # API 37 uses a minor version in both the package ID and directory.
+          platform="$sdk/platforms/android-37.0"
+          if [[ ! -s "$platform/android.jar" ]]; then
+            if ! "$manager" --sdk_root="$sdk" "platforms;android-37.0" || [[ ! -s "$platform/android.jar" ]]; then
+              # Older sdkmanager versions cannot parse decimal API levels.
+              echo "::warning::Installing Android 37.0 revision 2 from Google's verified archive"
+              archive="$(mktemp "$RUNNER_TEMP/platform-37.0.XXXXXX")"
+              curl --fail --silent --show-error --location --retry 3 \
+                https://dl.google.com/android/repository/platform-37.0_r02.zip -o "$archive"
+              echo "840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d  $archive" | sha256sum --check -
+              unzip -qo "$archive" -d "$sdk/platforms"
+              rm -f "$archive"
+            fi
+          fi
+          test -s "$platform/android.jar"
+          test -s "$platform/core-for-system-modules.jar"
           test -x "$sdk/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           test -x "$sdk/build-tools/37.0.0/apksigner"
           for var in NDK_HOME ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK; do
@@ -117,4 +132,3 @@ jobs:
           name: Luma-android-${{ matrix.abi }}-${{ inputs.release && 'signed' || 'debug' }}
           if-no-files-found: error
           path: Luma-*.apk
-
