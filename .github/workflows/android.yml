@@ -16,24 +16,41 @@ jobs:
       matrix:
         abi: [aarch64, armv7]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
+          java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install SDK and NDK
+      - name: Configure Android SDK and NDK
+        shell: bash
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?Android SDK missing on runner}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager" || manager="$(command -v sdkmanager)"
+          ndk=27.2.12479018
+          missing=()
+          [[ -x "$sdk/platform-tools/adb" ]] || missing+=("platform-tools")
+          [[ -f "$sdk/platforms/android-37/android.jar" ]] || missing+=("platforms;android-37")
+          [[ -x "$sdk/build-tools/37.0.0/apksigner" ]] || missing+=("build-tools;37.0.0")
+          [[ -f "$sdk/ndk/$ndk/source.properties" ]] || missing+=("ndk;$ndk")
+          if (( ${#missing[@]} )); then
+            "$manager" --sdk_root="$sdk" "${missing[@]}"
+          fi
+          test -x "$sdk/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          test -x "$sdk/build-tools/37.0.0/apksigner"
+          for var in NDK_HOME ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK; do
+            echo "$var=$sdk/ndk/$ndk" >> "$GITHUB_ENV"
+          done
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
@@ -47,7 +64,17 @@ jobs:
       - name: Build APK
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: npm run tauri -- android build --ci --apk --target ${{ matrix.abi }} ${{ !inputs.release && '--debug' || '' }}
+          RELEASE: ${{ inputs.release }}
+          ABI: ${{ matrix.abi }}
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$RELEASE" != true ]]; then
+            flags+=(--debug)
+            export CARGO_PROFILE_DEV_OPT_LEVEL=1
+            export CARGO_PROFILE_DEV_DEBUG=0
+          fi
+          npm run tauri -- android build --ci --apk --target "$ABI" "${flags[@]}"
       - name: Collect debug APK
         if: ${{ !inputs.release }}
         run: |
@@ -65,12 +92,22 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/sign.jks"' EXIT
           printf %s "$STORE" | base64 -d > "$RUNNER_TEMP/sign.jks"
           apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*unsigned*.apk' -print -quit)
-          tools="$ANDROID_HOME/build-tools/36.0.0"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
           "$tools/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
           out=Luma-${{ matrix.abi }}-signed.apk
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/sign.jks" --ks-key-alias "$ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$out" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify "$out"
-      - uses: actions/upload-artifact@v4
+      - name: Verify APK signature and target architecture
+        shell: bash
+        run: |
+          apk=(Luma-*.apk)
+          test -s "${apk[0]}"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "${apk[0]}"
+          abi=arm64-v8a
+          if [[ "${{ matrix.abi }}" == armv7 ]]; then abi=armeabi-v7a; fi
+          unzip -Z1 "${apk[0]}" > "$RUNNER_TEMP/luma-files.txt"
+          grep -E "^lib/$abi/lib[^/]+[.]so$" "$RUNNER_TEMP/luma-files.txt"
+      - uses: actions/upload-artifact@v6
         with:
           name: Luma-android-${{ matrix.abi }}-${{ inputs.release && 'signed' || 'debug' }}
           if-no-files-found: error
