@@ -1,3 +1,11 @@
+import {
+  remember,
+  mixResults,
+  parseSpotify,
+  googlePage,
+  playlistId,
+  matchSong,
+} from "./collections.js";
 import { artwork, browseMusic, isMusicId, isLegacy } from "./innertube.js";
 import { rank, normalize } from "./search.js";
 import { onBackButtonPress, exit } from "@tauri-apps/api/app";
@@ -172,6 +180,7 @@ function saveNow() {
   if (readonly) return;
   savePosition();
   const keep = referencedIds();
+  s.searchHistory = [...recentQueries];
   s.online = ids([...keep].filter(isMusicId));
   const data = JSON.stringify(s);
   chain = chain.then(() => persist(data)).catch(toast);
@@ -308,6 +317,7 @@ function go(v, a = "", push = true) {
     historyStack.push([view, arg, search.value, mode]);
   if (historyStack.length > 40) historyStack.shift();
   rowLimit = 80;
+  if (v === "Discover") pickedSeed = "";
   view = v;
   arg = a;
   filter = "";
@@ -527,6 +537,7 @@ function localPage() {
     return (
       '<div class="actions">' +
       pill("new", Plus, "Create playlist", "primary") +
+      pill("bring", Import, "Import playlists") +
       pill("m3u", Import, "Import M3U") +
       "</div>" +
       grid(
@@ -683,12 +694,76 @@ function online() {
     );
   return '<section id="remoteResults">' + resultsBody() + "</section>";
 }
+let mixIndex = 0,
+  pickedSeed = "";
+function discoverySeeds() {
+  const recentArtists = ids(s.recent)
+    .filter((t) => isMusicId(t.id) && !isLegacy(t.id))
+    .map((t) => t.artist?.split(",")[0]);
+  return [
+    ...new Set([...recentQueries, ...recentArtists].filter(Boolean)),
+  ].slice(0, 6);
+}
+function selectedSeeds(seeds) {
+  const selected = pickedSeed ? [pickedSeed] : seeds.slice(0, 3);
+  if (!pickedSeed && seeds.length > 3)
+    selected[2] = seeds[2 + (mixIndex % (seeds.length - 2))];
+  return selected;
+}
+function discoverHeader() {
+  const seeds = discoverySeeds();
+  if (!seeds.length)
+    return empty(
+      "What do you like listening to?",
+      "Search for a song or artist to start your mix. Your search history is saved on this device.",
+      pill("nav:2", Search, "Search music", "primary"),
+    );
+  const stack = remote
+    .slice(0, 3)
+    .map((t) => art(t, true))
+    .join("");
+  return `<div class="for-you"><div><small>MADE FOR YOU</small><h2>${esc(pickedSeed || "Your mix")}</h2>
+ <p>${esc(pickedSeed ? "More from your search" : "Inspired by " + selectedSeeds(seeds).join(" · "))}</p>
+ <div class="actions">${remote.length ? pill("remote:0", Play, "Play mix", "white") : ""}${btn("remix", Shuffle, "Refresh mix")}</div></div>
+ <div class="stack" aria-hidden="true">${stack}</div></div>
+ <div class="tastes">${pill("seed:all", null, "For you", !pickedSeed ? "primary" : "")}${seeds.map((term, i) => pill("seed:" + i, null, term, pickedSeed === term ? "primary" : "")).join("")}</div>`;
+}
+async function discoverPage(gen) {
+  const seeds = discoverySeeds();
+  if (!seeds.length) return { items: [] };
+  if (!seeds.includes(pickedSeed)) pickedSeed = "";
+  const selected = selectedSeeds(seeds);
+  const controller = (musicRequest = new AbortController());
+  const parts = await Promise.allSettled(
+    selected.map(async (q) => {
+      const params = { mode: "Music", q, page: "" };
+      const key = JSON.stringify(params),
+        cached = pagesCache.get(key);
+      if (cached?.expires > Date.now()) return cached.data;
+      const data = await browseMusic(params, controller);
+      if (gen === generation) cachePage(key, data);
+      return data;
+    }),
+  );
+  const pages = parts
+    .filter((r) => r.status === "fulfilled")
+    .map((r) => r.value);
+  if (!pages.length) throw parts[0].reason;
+  return { items: mixResults(pages, s.recent, mixIndex * 3), next: "" };
+}
+function cachePage(key, data) {
+  pagesCache.set(key, { data, expires: Date.now() + 300000 });
+  while (pagesCache.size > (s.pref.fast ? 6 : 20))
+    pagesCache.delete(pagesCache.keys().next().value);
+}
+
 function resultsBody() {
+  if (view === "Discover" && !discoverySeeds().length) return discoverHeader();
   const music = view !== "Search" || mode === "Music";
   const html = music
-    ? "<h2>YouTube Music · " +
-      (view === "Discover" ? "India top hits" : "Songs") +
-      "</h2>" +
+    ? (view === "Discover"
+        ? discoverHeader()
+        : "<h2>YouTube Music · Songs</h2>") +
       (remote.length && ["Playlist", "Artist"].includes(view)
         ? '<div class="actions">' +
           pill(
@@ -789,21 +864,18 @@ async function query(more = false) {
   if (!isSearch || more) renderRemote();
   try {
     let data;
-    if (cached && cached.expires > Date.now()) data = cached.data;
+    if (view === "Discover") data = await discoverPage(gen);
+    else if (cached && cached.expires > Date.now()) data = cached.data;
     else {
       musicRequest = new AbortController();
       data = await browseMusic(params, musicRequest);
       if (gen !== generation) return;
-      pagesCache.set(key, { data, expires: Date.now() + 300000 });
-      if (pagesCache.size > (s.pref.fast ? 6 : 20))
-        pagesCache.delete(pagesCache.keys().next().value);
+      cachePage(key, data);
     }
     if (gen !== generation) return;
-    if (isSearch && !more) {
-      const ix = recentQueries.indexOf(q);
-      if (ix >= 0) recentQueries.splice(ix, 1);
-      recentQueries.unshift(q);
-      recentQueries.length = Math.min(recentQueries.length, 6);
+    if (isSearch && !more && data.items.length) {
+      remember(recentQueries, q);
+      save();
     }
     if (["Music", "Artist", "Playlist"].includes(params.mode)) {
       // Discard unreferenced results when replacing a search.
@@ -997,7 +1069,7 @@ ${field("fast", "Performance mode") + field("compact", "Compact player") + field
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 <h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
 ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
-<h2>YouTube Music</h2>
+<h2>Accounts & discovery</h2><div class="actions">${pill("bring", Import, "Import playlists") + pill("forgetSearch", Trash2, "Clear search history")}</div>
 <div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults")}</div></section>`;
 }
 function popup(html) {
@@ -1060,6 +1132,186 @@ async function removeData(id) {
   invalidate(id);
   await Promise.all([144, 640].map((w) => media(id + ":" + w, null)));
 }
+let importLists = [],
+  importType = "",
+  importRevision = 0;
+function importOptions() {
+  popup(
+    "<h2>Bring your playlists</h2><p>Import track names and playlist order. Audio stays with the source.</p>" +
+      (window.LumaPlaylists
+        ? pill("googleLists", ListMusic, "Sign in with Google", "primary")
+        : "<p>Google sign-in is available on the Android build with Google Play services.</p>") +
+      pill("linkList", Import, "YouTube Music playlist link") +
+      pill("spotifyFile", FileAudio, "Spotify JSON or CSV") +
+      "<p>Google access is read-only. Spotify matching sends titles and artists to YouTube Music after you select a list.</p>",
+  );
+}
+function progressDialog(title) {
+  const revision = ++importRevision;
+  popup(
+    "<h2>" +
+      esc(title) +
+      '</h2><p id="transfer">Getting ready…</p>' +
+      pill("close", X, "Cancel"),
+  );
+  return (text) => {
+    const el = dialog.querySelector("#transfer");
+    if (!dialog.open || !el || revision !== importRevision) return false;
+    el.textContent = text;
+    return true;
+  };
+}
+function chooseImport(lists, type) {
+  importType = type;
+  importLists = lists;
+  if (!lists.length) throw Error("No playlists found for this account.");
+  popup(
+    "<h2>Choose a playlist</h2>" +
+      lists
+        .map((l, i) =>
+          pill(
+            "takeList:" + i,
+            ListMusic,
+            l.name + (l.items ? " · " + l.items.length : ""),
+          ),
+        )
+        .join(""),
+  );
+}
+async function googleLists() {
+  const show = progressDialog("Your YouTube playlists");
+  const lists = [];
+  let page = "";
+  do {
+    const result = await googlePage("", page);
+    if (!show("Loading playlists…")) return;
+    for (const row of result.items)
+      if (/^[\w-]+$/.test(row.id)) lists.push({ id: row.id, name: row.title });
+    page = result.next;
+  } while (page);
+  chooseImport(lists, "google");
+}
+async function importSelected(list, type) {
+  if (!list) throw Error("Select a playlist again.");
+  const show = progressDialog(list.name);
+  const tracks = new Map();
+  let skipped = 0;
+  if (type === "spotify") {
+    for (const [i, t] of list.items.entries()) {
+      if (
+        !show(
+          "Matching " + (i + 1) + " of " + list.items.length + " · " + t.title,
+        )
+      )
+        return;
+      let found = matchSong(t, s.tracks);
+      if (!found) {
+        const data = await browseMusic(
+          {
+            mode: "Music",
+            q: (t.title + " " + t.artist).slice(0, 150),
+            page: "",
+          },
+          new AbortController(),
+        );
+        found = matchSong(t, data.items);
+        await new Promise((done) => setTimeout(done, 250));
+      }
+      if (found) tracks.set(found.id, found);
+      else skipped++;
+    }
+  } else {
+    let page = "";
+    const visited = new Set();
+    do {
+      if (visited.has(page)) break;
+      visited.add(page);
+      if (!show("Read " + tracks.size + " tracks…")) return;
+      if (type === "google") {
+        const result = await googlePage(list.id, page);
+        skipped += result.skipped || 0;
+        for (const t of result.items) {
+          if (!/^[\w-]{11}$/.test(t.id)) {
+            skipped++;
+            continue;
+          }
+          const id = "yt_" + t.id;
+          tracks.set(id, {
+            kind: "Music",
+            id,
+            title: t.title,
+            artist: t.artist,
+            album: list.name,
+            duration: 0,
+            art: "https://i.ytimg.com/vi/" + t.id + "/mqdefault.jpg",
+          });
+        }
+        page = result.next;
+      } else {
+        const result = await browseMusic(
+          { mode: "Playlist", q: list.id, page },
+          new AbortController(),
+        );
+        for (const t of result.items) if (isMusicId(t.id)) tracks.set(t.id, t);
+        page = result.next;
+      }
+    } while (page);
+  }
+  if (!show("Saving…")) return;
+  if (!tracks.size)
+    throw Error("No tracks could be matched. Check the playlist or file.");
+  for (const [id, t] of tracks) if (!local.has(id)) local.set(id, t);
+  const mix = {
+    id: crypto.randomUUID(),
+    name: list.name,
+    description:
+      (type === "spotify" ? "Spotify export" : "YouTube Music") +
+      " · " +
+      tracks.size +
+      " tracks",
+    ids: [...tracks.keys()],
+  };
+  s.lists.unshift(mix);
+  importLists = [];
+  dialog.close();
+  saveNow();
+  go("Mix", mix.id);
+  toast(
+    "Imported " +
+      tracks.size +
+      " tracks" +
+      (skipped ? " · " + skipped + " unmatched or unavailable" : ""),
+  );
+}
+function importLink() {
+  popup(
+    '<h2>YouTube Music playlist</h2><form><input aria-label="Playlist link" required name="url" type="url" placeholder="Paste a public or unlisted playlist link"><input name="name" maxlength="90" placeholder="Playlist name"><button class="pill primary">Import playlist</button></form>',
+  );
+  dialog.querySelector("form").onsubmit = (e) => {
+    e.preventDefault();
+    const fields = new FormData(e.target);
+    try {
+      const id = playlistId(fields.get("url"));
+      importSelected(
+        { id, name: fields.get("name").trim() || "Imported playlist" },
+        "link",
+      ).catch(importError);
+    } catch {
+      dialog.close();
+      toast("Use a YouTube Music link containing a playlist ID.");
+    }
+  };
+}
+function importError(e) {
+  if (!dialog.open) return;
+  popup(
+    "<h2>Import stopped</h2><p>" +
+      esc(e.message || e) +
+      "</p>" +
+      pill("bring", Import, "Import options"),
+  );
+}
+
 async function action(code) {
   const [k, ...parts] = code.split(":"),
     a = parts.join(":"),
@@ -1075,7 +1327,26 @@ async function action(code) {
   }
   switch (k) {
     case "close":
+      importRevision++;
+      importLists = [];
       return;
+    case "bring":
+      return importOptions();
+    case "linkList":
+      return importLink();
+    case "googleLists":
+      return googleLists().catch(importError);
+    case "takeList":
+      return importSelected(importLists[i], importType).catch(importError);
+    case "spotifyFile":
+      return pick(["json", "csv"], false, async (file) => {
+        if (file.size > 16 * 1024 * 1024)
+          throw Error("Choose a playlist file smaller than 16 MB.");
+        chooseImport(
+          parseSpotify(await file.text(), file.name.replace(/\.[^.]+$/, "")),
+          "spotify",
+        );
+      });
     case "nav":
       return go(pages[i]);
     case "back":
@@ -1090,9 +1361,22 @@ async function action(code) {
     case "recent":
       search.value = recentQueries[i];
       return typeSearch(true);
+    case "seed":
+      pickedSeed = a === "all" ? "" : discoverySeeds()[i] || "";
+      mixIndex = 0;
+      stopQuery();
+      return query();
+    case "remix":
+      mixIndex++;
+      stopQuery();
+      return query();
     case "forgetSearch":
       recentQueries.length = 0;
-      return refreshMatches();
+      pickedSeed = "";
+      pagesCache.clear();
+      saveNow();
+      if (view === "Search") return refreshMatches();
+      return toast("Search history cleared.");
     case "retry":
       return query(!!next);
     case "expand":
@@ -1568,6 +1852,12 @@ async function startApp() {
     )
       Object.assign(pref, defaults());
     Object.assign(s, v, { pref });
+    if (Array.isArray(v.searchHistory))
+      recentQueries.push(
+        ...v.searchHistory
+          .filter((x) => typeof x === "string" && x.length <= 150)
+          .slice(0, 8),
+      );
     // Retain previous playlist and like metadata without requesting retired streams.
     s.queue = s.queue.filter((id) => !isLegacy(id));
     if (isLegacy(s.id)) {

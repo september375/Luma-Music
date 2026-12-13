@@ -27,23 +27,32 @@ export async function browseMusic({ mode, q, page }, controller) {
   return data;
 }
 
-export async function streamUrl(id) {
+export async function streamUrls(id) {
   if (!isMusicId(id) || isLegacy(id))
     throw Error("Search for this song on YouTube Music.");
   const formats = await call("music_audio", { id: id.slice(3) });
   const probe = new Audio();
+  const byCodec = new Map();
   for (const item of formats) {
     if (!item.mime?.startsWith("audio/") || !probe.canPlayType(item.mime))
       continue;
-    const u = new URL(item.url);
+    let u;
+    try {
+      u = new URL(item.url);
+    } catch {
+      continue;
+    }
     if (
       u.protocol === "https:" &&
       !u.username &&
       !u.password &&
       !u.port &&
       u.hostname.endsWith(".googlevideo.com")
-    )
-      return item.url;
+    ) {
+      const codec = item.mime.split(";")[0];
+      if (!byCodec.has(codec)) byCodec.set(codec, item.url);
+    }
   }
+  if (byCodec.size) return [...byCodec.values()].slice(0, 2);
   throw Error("No compatible YouTube Music audio format on this device.");
 }

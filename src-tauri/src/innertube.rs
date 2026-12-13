@@ -124,9 +124,11 @@ impl Music {
         }
         match mode {
             "Music" => {
-                let term = if q.is_empty() { "India top hits" } else { q };
+                if q.is_empty() {
+                    return Ok(json!({"items":[],"next":""}));
+                }
                 Ok(page(
-                    api.music_search_tracks(term)
+                    api.music_search_tracks(q)
                         .await
                         .map_err(unavailable)?
                         .items,

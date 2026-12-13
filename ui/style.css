@@ -1144,3 +1144,183 @@ body.fast #aura:after {
     font-size: 0.78rem;
   }
 }
+
+/* Search-based mixes and the shared glass material. */
+body[data-theme="Glass"] {
+  --frost: rgba(16, 18, 38, calc(0.13 + var(--glass) * 0.57));
+  --lens: linear-gradient(
+    133deg,
+    #ffffff22,
+    transparent 33%,
+    #b5c8ff08 67%,
+    #e5f9ff19
+  );
+  --rim:
+    inset 0 1px 0 #ffffff75, inset 1px 0 0 #ffffff1c,
+    inset -1px -1px 0 #ffffff23, inset 0 -5px 12px #d5ddff0a;
+  --depth: 0 10px 26px #05051b38, 0 2px 5px #07032130;
+}
+body[data-theme="Glass"] #aura {
+  background:
+    radial-gradient(ellipse 68% 76% at 0 0, #9d3a63, transparent 81%),
+    radial-gradient(ellipse 60% 70% at 100% 18%, #444b91, transparent 85%),
+    radial-gradient(ellipse 90% 40% at 83% 110%, #185069, transparent),
+    linear-gradient(154deg, #351c40, #111427 65%, #0b1426);
+}
+body[data-theme="Glass"] :is(aside, nav, footer, dialog, .for-you) {
+  border-radius: 25px;
+  border: 1px solid #ffffff29;
+  border-top-color: #ffffff52;
+  background: var(--lens), var(--frost);
+  box-shadow: var(--rim), var(--depth);
+}
+body[data-theme="Glass"] nav {
+  border-radius: 32px;
+}
+body[data-theme="Glass"] :is(nav, .links) .selected {
+  background: linear-gradient(150deg, #ffffff2e, #ffffff0d);
+  box-shadow:
+    inset 0 1px 0 #fffa,
+    inset 0 0 0 1px #fff2;
+  color: #fff;
+}
+body[data-theme="Glass"] dialog {
+  --frost: #17172eed;
+}
+dialog {
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+dialog p {
+  line-height: 1.55;
+  color: var(--sub);
+}
+dialog form input {
+  padding: 12px;
+}
+body[data-theme="Glass"] .row.playing {
+  background: linear-gradient(105deg, #ffffff20, #cecaff0c);
+  box-shadow:
+    inset 0 1px 0 #fff3,
+    inset 0 0 0 1px #fff1;
+}
+.for-you {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  gap: 14px;
+  background: var(--hover);
+  padding: clamp(17px, 3vw, 34px);
+  border-radius: 24px;
+  isolation: isolate;
+  margin-top: 12px;
+}
+.for-you > div:first-child {
+  min-width: 0;
+  z-index: 1;
+}
+.for-you small {
+  font-weight: 700;
+  font-size: 0.68rem;
+  letter-spacing: 0.19em;
+}
+.for-you h2 {
+  font-size: clamp(1.7rem, 4vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.for-you p {
+  max-width: 45ch;
+  margin: 0 0 18px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+}
+body[data-theme="Glass"] .for-you:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 55% 160% at 90% 115%, #6d8cff88, transparent),
+    radial-gradient(ellipse 80% 140% at 0 -30%, var(--accent), transparent);
+  opacity: 0.57;
+}
+.stack {
+  width: clamp(82px, 24vw, 196px);
+  aspect-ratio: 1.35;
+  position: relative;
+  flex: none;
+  margin-right: 4%;
+}
+.stack .art {
+  position: absolute;
+  width: 74%;
+  height: 100%;
+  top: 0;
+  left: 24%;
+  transform: rotate(11deg);
+  border-radius: 16%;
+  box-shadow: 0 8px 24px #07031b55;
+  outline: 1px solid #ffffff38;
+}
+.stack .art:first-child {
+  left: 0;
+  transform: rotate(-9deg);
+  z-index: 2;
+}
+.stack .art:nth-child(2) {
+  left: 13%;
+  transform: rotate(1deg);
+  z-index: 1;
+}
+.tastes {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 18px 1px;
+  scrollbar-width: none;
+}
+.tastes button {
+  flex: none;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+body[data-theme="Glass"] .tastes button:not(.primary) {
+  background: #ffffff12;
+  box-shadow:
+    inset 0 1px #fff4,
+    inset 0 0 0 1px #fff2;
+}
+body.fast[data-theme="Glass"] :is(nav, footer, aside, dialog, .for-you) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 0 1px #ffffff38;
+}
+@media (max-width: 480px) {
+  .for-you .actions {
+    gap: 4px;
+  }
+  .for-you .pill {
+    padding-inline: 11px;
+  }
+  .stack {
+    margin-right: 0;
+  }
+  .for-you {
+    gap: 6px;
+  }
+  .for-you p {
+    font-size: 0.83rem;
+  }
+}

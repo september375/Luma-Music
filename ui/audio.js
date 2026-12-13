@@ -1,4 +1,5 @@
-import { isMusicId, streamUrl } from "./innertube.js";
+import { matchSong } from "./collections.js";
+import { isMusicId, streamUrls } from "./innertube.js";
 import { media, call, native } from "./platform.js";
 export class Player {
   constructor(state, update, tick, error, lookup, buffering) {
@@ -118,6 +119,54 @@ export class Player {
     if (id) this.play(id, 0, fade);
     else this.stop();
   }
+  async startStream(id, time, token) {
+    let last;
+    const sources = await streamUrls(id);
+    for (const url of sources) {
+      if (token !== this.token) return;
+      const a = (this.loading = new Audio());
+      a.volume = this.s.volume;
+      a.preload = "auto";
+      a.src = url;
+      let timer;
+      try {
+        if (time) a.currentTime = time;
+        await Promise.race([
+          a.play(),
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  Error("Audio took too long to start. Check your connection."),
+                ),
+              15000,
+            );
+          }),
+        ]);
+        return a;
+      } catch (e) {
+        const code = a.error?.code;
+        this.release(a);
+        if (token !== this.token) return;
+        this.loading = null;
+        if (e.name === "NotAllowedError")
+          throw Error("Playback needs a tap. Select the track again.");
+        last =
+          e.name === "Error"
+            ? e
+            : Error(
+                code === 3
+                  ? "This device could not decode the audio."
+                  : code === 2
+                    ? "Audio connection interrupted. Check your network."
+                    : "YouTube returned a stream but the player could not open it. Try a local copy.",
+              );
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw last;
+  }
   async play(id, time = 0, fade = 0) {
     if (!id) return this.error("Import a song to start listening.");
     const token = ++this.token,
@@ -127,51 +176,43 @@ export class Player {
     this.pending = true;
     const online = isMusicId(id);
     this.buffering(online ? id : null);
-    let timer;
     let a;
     try {
-      if (!online) {
+      if (online) {
+        a = await this.startStream(id, time, token);
+      } else {
         this.init();
         await this.ctx?.resume();
-      }
-      const url = online ? await streamUrl(id) : null;
-      const blob = online ? null : await media(id);
-      if (token !== this.token) return;
-      if (!online && !blob)
-        throw Error("File missing. Import the track again.");
-      a = this.loading = new Audio(online ? url : URL.createObjectURL(blob));
-      if (online) timer = setTimeout(() => this.release(a), 60000);
-      // Play remote media directly so CDN redirects do not silence a Web Audio graph.
-      if (this.ctx && !online) {
-        a.node = this.ctx.createMediaElementSource(a);
-        a.g = this.ctx.createGain();
-        a.node.connect(a.g);
-        a.g.connect(this.out);
-        if (fade && this.a?.g) a.g.gain.value = 0;
-      } else a.volume = s.volume;
-      if (time) a.currentTime = time;
-      try {
-        await a.play();
-      } catch (e) {
-        if (
-          online ||
-          !native ||
-          blob.size > 33554432 ||
-          e.name !== "NotSupportedError"
-        )
-          throw e;
-        const wav = await call(
-          "decode_audio",
-          new Uint8Array(await blob.arrayBuffer()),
-        );
-        if (token !== this.token) {
-          this.release(a);
-          return;
-        }
-        URL.revokeObjectURL(a.src);
-        a.src = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+        const blob = await media(id);
+        if (token !== this.token) return;
+        if (!blob) throw Error("File missing. Import the track again.");
+        a = this.loading = new Audio(URL.createObjectURL(blob));
+        if (this.ctx) {
+          a.node = this.ctx.createMediaElementSource(a);
+          a.g = this.ctx.createGain();
+          a.node.connect(a.g);
+          a.g.connect(this.out);
+          if (fade && this.a?.g) a.g.gain.value = 0;
+        } else a.volume = s.volume;
         if (time) a.currentTime = time;
-        await a.play();
+        try {
+          await a.play();
+        } catch (e) {
+          if (!native || blob.size > 33554432 || e.name !== "NotSupportedError")
+            throw e;
+          const wav = await call(
+            "decode_audio",
+            new Uint8Array(await blob.arrayBuffer()),
+          );
+          if (token !== this.token) {
+            this.release(a);
+            return;
+          }
+          URL.revokeObjectURL(a.src);
+          a.src = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+          if (time) a.currentTime = time;
+          await a.play();
+        }
       }
       if (token !== this.token) {
         this.release(a);
@@ -230,12 +271,28 @@ export class Player {
         if (a === this.a && !this.pending) this.step(1, true);
       };
       a.onerror = () => {
-        if (a === this.a) this.error("Audio decoding failed.");
+        if (a !== this.a) return;
+        if (online) {
+          this.a = null;
+          this.release(a);
+          this.update();
+          this.error(
+            "Stream interrupted. Press Play to get a fresh audio link.",
+          );
+        } else this.error("Audio decoding failed.");
       };
       this.update();
     } catch (e) {
       if (a && a !== this.a) this.release(a);
       if (token === this.token) {
+        if (online && this.lookup(id)) {
+          const copy = matchSong(this.lookup(id), s.tracks);
+          if (copy) {
+            s.queue = s.queue.map((other) => (other === id ? copy.id : other));
+            this.error("Streaming failed. Playing your local copy.");
+            return this.play(copy.id, time);
+          }
+        }
         this.error(
           online
             ? typeof e === "string"
@@ -248,7 +305,6 @@ export class Player {
         if (fade) s.pref.fade = 0;
       }
     } finally {
-      clearTimeout(timer);
       if (token === this.token) {
         this.pending = false;
         this.buffering(null);
