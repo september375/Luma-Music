@@ -1,3 +1,4 @@
+import { syncGlass } from "./glass.js";
 import {
   remember,
   mixResults,
@@ -1155,6 +1156,7 @@ function draw() {
   }
   watch();
   waves();
+  syncGlass();
   highlight();
   tick();
 }

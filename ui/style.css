@@ -1538,3 +1538,37 @@ body[data-theme="Glass"] .record-head{background:var(--lens),var(--frost);box-sh
 .track-no{width:2em;text-align:center;color:var(--sub);font-variant-numeric:tabular-nums;flex:none}
 .filters{flex-wrap:wrap}
 @media(max-width:540px){.record-head{padding:12px}.record-head h2{font-size:1.2rem}.filters button{font-size:.8rem;padding:6px 8px}}
+
+/* Liquid edges. Keep the existing opacity and frost controls. */
+body[data-theme="Glass"]:not(.fast) {
+  --rim: inset 0 1px 1px #fff9, inset 1px 0 2px #ffefff36,
+    inset -1px -1px 1px #c7faff66, inset 0 -5px 9px #b9dfff12,
+    inset 0 4px 7px #10072430;
+  --lens: radial-gradient(ellipse 50% 9px at 19% 0%,#fff4,transparent 84%),
+    radial-gradient(ellipse 40% 8px at 84% 100%,#cdf7ff38,transparent 92%),
+    linear-gradient(132deg,#fff2,transparent 24% 74%,#d7ebff15);
+  --frost: rgba(12,9,29,calc(.08 + var(--glass)*.49));
+}
+body[data-theme="Glass"]:not(.fast) #aura:before {
+  opacity: .77;
+  background:
+    radial-gradient(ellipse 75% 38% at 65% 126%,transparent 54%,#5cc8ff85 63%,#15264930 69%,#572a7622 77%,transparent 85%),
+    radial-gradient(ellipse 68% 44% at 33% -19%,transparent 49%,#ff91bc69 54%,transparent 60%),
+    radial-gradient(ellipse 107% 123% at -46% 114%,transparent 47%,#270d305c 57%,#ff82af6b 61%,transparent 65%,#140e2b91 75%,transparent 91%),
+    radial-gradient(ellipse 127% 135% at 139% -23%,transparent 52%,#16153588 58%,#81dfff85 62%,transparent 65%,#15143488 72%,#9d83ff70 79%,transparent 84%),
+    radial-gradient(ellipse 53% 60% at 10% -12%,var(--accent),transparent 84%);
+}
+body[data-theme="Glass"]:not(.fast) :is(aside,footer,nav,#search,.shortcuts button,.greeting .pill,.for-you,.record-head) {
+  -webkit-backdrop-filter: blur(calc(var(--blur) * .35)) saturate(145%);
+  backdrop-filter: var(--refraction, brightness(1)) blur(calc(var(--blur) * .11)) saturate(145%);
+  box-shadow:var(--rim);
+  border-color:#ffffff38 #ffffff1f #dceeff38;
+}
+body[data-theme="Glass"]:not(.fast) :is(.shelf-head button,nav button.selected,.links:before,.round) {
+  box-shadow:var(--rim),0 3px 8px #09041944;
+}
+body[data-theme="Glass"]:not(.fast) .shelf-head button {
+  background:var(--lens),#17152e38;
+}
+/* The magnifier belongs above the refracted search backdrop. */
+body[data-theme="Glass"]:not(.fast) #back:after { z-index: 1; }
