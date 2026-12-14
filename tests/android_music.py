@@ -31,7 +31,12 @@ with sync_playwright() as pw:
     p.goto(f"http://127.0.0.1:{server.server_port}")
     p.fill("#search","Artist")
     p.press("#search","Enter")
-    p.click('[data-do="remote:0"]')
+    target=p.locator('[data-do="remote:0"]')
+    target.dispatch_event("pointerdown",{"pointerType":"touch"})
+    p.wait_for_timeout(90)
+    target.dispatch_event("pointercancel",{"pointerType":"touch"})
+    assert p.evaluate("calls")==[]
+    target.click()
     p.wait_for_function("calls.at(-1)?.id==='abcdefghij0'")
     p.click('[data-do="remote:1"]')
     p.wait_for_function("calls.at(-1)?.id==='abcdefghij1'")

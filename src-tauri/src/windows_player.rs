@@ -100,7 +100,7 @@ impl Player {
         let key = msg["request"].as_str().unwrap_or_default();
         if !matches!(
             op,
-            "load" | "play" | "pause" | "release" | "seek" | "volume" | "prime"
+            "load" | "play" | "pause" | "release" | "seek" | "volume" | "prime" | "idle"
         ) || key.is_empty()
             || !key.bytes().all(|c| c.is_ascii_digit())
         {
@@ -114,7 +114,21 @@ impl Player {
             *state = None;
         }
         let preview = op == "prime" && key == "0";
-        if state.is_none() && (op == "load" || preview) {
+        if op == "idle" {
+            // The delayed release may race a new song. An active or paused
+            // session always owns its event channel and must survive.
+            let idle = match state.as_ref() {
+                Some(s) => s.current.lock().map_err(|_| "Audio unavailable")?.is_none(),
+                None => false,
+            };
+            if idle {
+                let old = state.take();
+                drop(state);
+                drop(old);
+            }
+            return Ok(());
+        }
+        if state.is_none() && op == "load" {
             *state = Some(Session::start()?);
         }
         let Some(s) = state.as_mut() else {

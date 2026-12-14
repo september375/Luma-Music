@@ -1204,15 +1204,21 @@ function like(id) {
     s.likes.includes(id) ? "on heart" : "",
   );
 }
+let previousBar = "";
 function bar() {
   const t = player.current || byId(s.queue[0]) || s.tracks[0];
-  $("footer").innerHTML = t
+  const footer = $("footer");
+  const markup = t
     ? `<button class="summary" data-do="now">${art(t)}${label(t)}</button>${like(t.id)}<div class="center">${controls()}${progress()}</div><div class="tools">${volume() + btn("nav:9", ListEnd, "Playback queue") + btn("now", Expand, "Now playing") + btn("mini", mini ? Maximize2 : Minimize2, mini ? "Restore" : "Mini player")}</div>`
     : '<div class="summary">' +
       art() +
       "<b>Luma Music</b></div>" +
       pill("import", FileAudio, "Choose audio");
-  watch($("footer"));
+  if (markup !== previousBar || footer.firstChild === null) {
+    previousBar = markup;
+    footer.innerHTML = markup;
+    watch(footer);
+  }
   tick();
 }
 function now() {
@@ -2062,7 +2068,12 @@ async function action(code) {
 const run = (c) => action(c).catch((e) => toast(e.message || e));
 // Warm one likely selection, without starting playback or fetching the audio.
 let hintTimer;
+function cancelHint() {
+  clearTimeout(hintTimer);
+  document.removeEventListener("scroll", cancelHint, true);
+}
 function intent(event, delay) {
+  if (!player.playing || player.pending || s.pref.fast) return;
   const button = event.target.closest("button[data-do]");
   if (!button || button.contains(event.relatedTarget)) return;
   const [action, key, index] = button.dataset.do.split(":");
@@ -2076,7 +2087,13 @@ function intent(event, delay) {
           : null;
   if (!t || !isMusicId(t.id)) return;
   clearTimeout(hintTimer);
+  document.addEventListener("scroll", cancelHint, {
+    capture: true,
+    once: true,
+    passive: true,
+  });
   hintTimer = setTimeout(() => {
+    document.removeEventListener("scroll", cancelHint, true);
     if (
       button.isConnected &&
       !document.hidden &&
@@ -2089,17 +2106,16 @@ document.addEventListener("pointerover", (e) => {
   if (e.pointerType === "mouse") intent(e, 350);
 });
 document.addEventListener("focusin", (e) => {
-  if (e.target.matches(":focus-visible")) intent(e, 350);
+  if (e.target.matches(":focus-visible") && matchMedia("(hover:hover)").matches)
+    intent(e, 350);
 });
-document.addEventListener(
-  "pointerdown",
-  (e) => {
-    clearTimeout(hintTimer);
-    if (e.pointerType === "touch") intent(e, 0);
-  },
-  { passive: true },
-);
-document.addEventListener("pointercancel", () => clearTimeout(hintTimer));
+document.addEventListener("pointerdown", cancelHint, {
+  passive: true,
+});
+// Scrolling dispatches pointerdown before Android knows this is a swipe.
+// Let the normal click handler resolve a tapped song. Keep queue priming.
+document.addEventListener("pointercancel", cancelHint);
+
 document.onclick = (e) => {
   clearTimeout(hintTimer);
   const b = e.target.closest("[data-do]");
@@ -2234,14 +2250,44 @@ document.onkeydown = (e) => {
     );
   }
 };
-let start;
-article.ontouchstart = (e) => (start = e.touches[0]);
-article.ontouchend = (e) => {
-  if (view !== "Now Playing" || e.target.matches("input") || !start) return;
-  const x = e.changedTouches[0].clientX - start.clientX,
-    y = e.changedTouches[0].clientY - start.clientY;
-  if (Math.abs(x) > 80 && Math.abs(y) < 50) run(x < 0 ? "next" : "prev");
-};
+// Never block scrolling or hold a Touch (and its detached target) across views.
+let swipe;
+article.addEventListener(
+  "touchstart",
+  (e) => {
+    swipe = null;
+    if (
+      view !== "Now Playing" ||
+      e.touches.length !== 1 ||
+      e.target.closest("input")
+    )
+      return;
+    const { clientX, clientY, identifier } = e.touches[0];
+    swipe = { clientX, clientY, identifier };
+  },
+  { passive: true },
+);
+article.addEventListener(
+  "touchcancel",
+  () => {
+    swipe = null;
+  },
+  { passive: true },
+);
+article.addEventListener(
+  "touchend",
+  (e) => {
+    const start = swipe;
+    swipe = null;
+    if (!start || view !== "Now Playing") return;
+    const end = e.changedTouches[0];
+    if (!end || end.identifier !== start.identifier) return;
+    const x = end.clientX - start.clientX,
+      y = end.clientY - start.clientY;
+    if (Math.abs(x) > 80 && Math.abs(y) < 50) run(x < 0 ? "next" : "prev");
+  },
+  { passive: true },
+);
 function status() {
   $("#status").textContent = navigator.onLine ? "Online" : "Offline";
 }
@@ -2254,6 +2300,7 @@ onresize = () => {
 onpagehide = saveNow;
 document.onvisibilitychange = () => {
   document.body.classList.toggle("hidden", document.hidden);
+  syncGlass();
   if (document.hidden) {
     saveNow();
     waiting.clear();

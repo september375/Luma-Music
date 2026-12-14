@@ -7,30 +7,75 @@ function svg(tag, attrs) {
     node.setAttribute(key, value);
   return node;
 }
-function lens(w, h, r) {
+// Retain only compressed maps between views. Never retain old canvases.
+const maps = new Map();
+function displacement(w, h, r, rim, key) {
+  if (maps.has(key)) {
+    const src = maps.get(key);
+    maps.delete(key);
+    maps.set(key, src);
+    return src;
+  }
   const canvas = document.createElement("canvas");
   const ratio = Math.min(1, 760 / Math.max(w, h), Math.sqrt(95000 / (w * h)));
   const width = (canvas.width = Math.ceil(w * ratio));
   const height = (canvas.height = Math.ceil(h * ratio));
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const pixels = ctx.createImageData(width, height);
-  const rim = Math.min(14, r * 0.68);
-  for (let y = 0, i = 0; y < height; y++) {
+  const data = pixels.data;
+  // Only the four corners curve in two axes. The long flat runs
+  // and identical middle rows can be copied at the original resolution.
+  const edge = Math.min(Math.ceil(width / 2), Math.ceil((r * width) / w));
+  let straight = -1;
+  for (let y = 0; y < height; y++) {
+    const start = y * width * 4;
     const dy = ((y + 0.5) * h) / height - h / 2;
     const ny = Math.max(0, Math.abs(dy) - h / 2 + r);
-    for (let x = 0; x < width; x++, i += 4) {
+    if (!ny && straight >= 0) {
+      data.copyWithin(start, straight, straight + width * 4);
+      continue;
+    }
+    if (!ny) straight = start;
+    for (let x = 0; x < width; x++) {
+      if (x === edge && width > 2 * edge) {
+        const i = start + 4 * x;
+        data[i] = 128;
+        data[i + 1] =
+          128 -
+          Math.sign(dy) *
+            126 *
+            Math.pow(Math.min(1, Math.max(0, 1 - (r - ny) / rim)), 2.3);
+        data[i + 3] = 255;
+        const end = width - edge;
+        for (let count = 1; x + count < end; count *= 2)
+          data.copyWithin(
+            i + count * 4,
+            i,
+            i + Math.min(count, end - x - count) * 4,
+          );
+        x = end - 1;
+        continue;
+      }
+      const i = start + x * 4;
       const dx = ((x + 0.5) * w) / width - w / 2;
       const nx = Math.max(0, Math.abs(dx) - w / 2 + r);
       const len = Math.sqrt(nx * nx + ny * ny);
       const t = Math.min(1, Math.max(0, (r - len) / rim));
-      // Sample deeper into the scene near the edge and ease to neutral.
       const bend = len ? (126 * Math.pow(1 - t, 2.3)) / len : 0;
-      pixels.data[i] = 128 - Math.sign(dx) * nx * bend;
-      pixels.data[i + 1] = 128 - Math.sign(dy) * ny * bend;
-      pixels.data[i + 3] = 255;
+      data[i] = 128 - Math.sign(dx) * nx * bend;
+      data[i + 1] = 128 - Math.sign(dy) * ny * bend;
+      data[i + 3] = 255;
     }
   }
   ctx.putImageData(pixels, 0, 0);
+  const src = canvas.toDataURL();
+  canvas.width = canvas.height = 0;
+  if (maps.size >= 12) maps.delete(maps.keys().next().value);
+  maps.set(key, src);
+  return src;
+}
+function lens(w, h, r, key) {
+  const rim = Math.min(14, r * 0.68);
   const filter = svg("filter", {
     x: 0,
     y: 0,
@@ -43,7 +88,7 @@ function lens(w, h, r) {
     svg("feImage", {
       x: 0,
       y: 0,
-      href: canvas.toDataURL(),
+      href: displacement(w, h, r, rim, key),
       width: w,
       height: h,
       preserveAspectRatio: "none",
@@ -67,19 +112,19 @@ const supported =
   CSS.supports("backdrop-filter", "url(#lens)");
 let defs,
   observer,
-  frame,
   resizeTimer,
   serial = 0;
 const surfaces = new Set(),
   filters = new Map();
 function refresh() {
-  frame = 0;
   const used = new Set();
+  // Batch all layout reads before changing SVG definitions or styles.
+  const sizes = [];
   for (const el of surfaces) {
     const w = el.offsetWidth,
       h = el.offsetHeight;
     if (!w || !h) {
-      el.style.removeProperty("--refraction");
+      sizes.push({ el });
       continue;
     }
     const radius = getComputedStyle(el).borderTopLeftRadius;
@@ -88,15 +133,24 @@ function refresh() {
       h / 2,
       radius.endsWith("%") ? Math.min(w, h) / 2 : parseFloat(radius) || 12,
     );
-    const key = [w, h, r].join("-");
-    if (!filters.has(key)) {
-      const filter = lens(w, h, r);
+    sizes.push({ el, w, h, r, key: [w, h, r].join("-") });
+  }
+  for (const { el, w, h, r, key } of sizes) {
+    if (!key) {
+      el.style.removeProperty("--refraction");
+      continue;
+    }
+    let filter = filters.get(key);
+    if (!filter) {
+      filter = lens(w, h, r, key);
       filter.id = "luma-lens-" + ++serial;
       defs.append(filter);
       filters.set(key, filter);
     }
     used.add(key);
-    el.style.setProperty("--refraction", "url(#" + filters.get(key).id + ")");
+    const value = "url(#" + filter.id + ")";
+    if (el.style.getPropertyValue("--refraction") !== value)
+      el.style.setProperty("--refraction", value);
   }
   for (const [key, filter] of filters)
     if (!used.has(key)) {
@@ -104,20 +158,21 @@ function refresh() {
       filters.delete(key);
     }
 }
-function schedule() {
-  if (!frame) frame = requestAnimationFrame(refresh);
-}
 export function syncGlass() {
   if (!supported) return;
   const body = document.body;
-  if (body.dataset.theme !== "Glass" || body.classList.contains("fast")) {
+  if (
+    document.hidden ||
+    body.dataset.theme !== "Glass" ||
+    body.classList.contains("fast")
+  ) {
     clearTimeout(resizeTimer);
-    cancelAnimationFrame(frame);
-    frame = 0;
+
     observer?.disconnect();
     for (const el of surfaces) el.style.removeProperty("--refraction");
     surfaces.clear();
     filters.clear();
+    maps.clear();
     defs?.remove();
     defs = null;
     return;
@@ -130,13 +185,24 @@ export function syncGlass() {
       style: "position:fixed;pointer-events:none",
     });
     body.append(defs);
-    observer = new ResizeObserver(() => {
+    observer = new ResizeObserver((entries) => {
+      // Measure only after layout. Batch resize animations, but draw a
+      // newly mounted control before its first paint.
+      if (!defs || document.hidden) return;
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(schedule, 110);
+      if (
+        entries.some(
+          ({ target }) => !target.style.getPropertyValue("--refraction"),
+        )
+      )
+        refresh();
+      else resizeTimer = setTimeout(refresh, 110);
     });
   }
+  let removed = false;
   for (const el of surfaces)
     if (!el.isConnected) {
+      removed = true;
       observer.unobserve(el);
       surfaces.delete(el);
     }
@@ -145,8 +211,18 @@ export function syncGlass() {
   )) {
     if (!surfaces.has(el)) {
       surfaces.add(el);
-      observer.observe(el);
+      observer.observe(el, { box: "border-box" });
     }
   }
-  schedule();
+  if (removed) {
+    // A view can remove all transient controls without resizing the shell.
+    const live = new Set(
+      Array.from(surfaces, (el) => el.style.getPropertyValue("--refraction")),
+    );
+    for (const [key, filter] of filters)
+      if (!live.has("url(#" + filter.id + ")")) {
+        filter.remove();
+        filters.delete(key);
+      }
+  }
 }

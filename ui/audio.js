@@ -76,6 +76,10 @@ export class Player {
   }
   stop() {
     this.pause();
+    if (this.a instanceof NativeAudio) {
+      this.release(this.a);
+      this.a = null;
+    }
     this.seek(0);
     this.update();
   }
@@ -130,6 +134,8 @@ export class Player {
     else this.stop();
   }
   prepare(track) {
+    // Never start a separate native audio process just for a hover.
+    if (!this.playing || !(this.a instanceof NativeAudio)) return;
     const id = track.id;
     if (
       !native ||
@@ -157,13 +163,6 @@ export class Player {
           JSON.stringify({ op: "prime", request: "0", id: id.slice(3) }),
         );
       } catch {}
-    } else if (!this.warm?.pending && !this.playing && !this.a?.transfer) {
-      const slot = (this.warm = { id, at: now, pending: true });
-      slot.promise = streamSources(id)
-        .catch(() => null)
-        .finally(() => {
-          slot.pending = false;
-        });
     }
   }
   async startStream(id, time, token) {
@@ -196,14 +195,7 @@ export class Player {
       }
     }
     let last;
-    const slot = this.warm;
-    this.warm = null;
-    const ready =
-      slot?.id === id && performance.now() - slot.at < 30000
-        ? await slot.promise
-        : null;
-    if (token !== this.token) return;
-    const sources = ready || (await streamSources(id));
+    const sources = await streamSources(id);
     const attempts = [
       ...sources
         .filter(nativeSource)

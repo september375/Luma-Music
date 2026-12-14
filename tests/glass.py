@@ -11,7 +11,28 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("BROWSER"),args=['--disable-gpu'])
     page = browser.new_page(viewport={'width':390,'height':844},reduced_motion='reduce')
     page.set_default_timeout(5000)
+    page.add_init_script("""
+      window.encoded=0;
+      const encode = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL=function(...args){
+        encoded++;
+        return encode.apply(this,args);
+      };
+    """)
     page.goto(f'http://127.0.0.1:{server.server_port}')
+    page.wait_for_function('document.querySelector("nav").style.getPropertyValue("--refraction")')
+    def switch_views():
+        for tab in (3,0):
+            page.click(f'nav [data-do="nav:{tab}"]')
+            page.wait_for_function('document.querySelector(".greeting .pill,.shortcuts button")?.style.getPropertyValue("--refraction")')
+    switch_views()
+    built=page.evaluate("encoded")
+    switch_views()
+    assert page.evaluate("encoded")==built
+    page.evaluate("""Object.defineProperty(document,'hidden',{configurable:true,value:true});
+                     document.dispatchEvent(new Event('visibilitychange'))""")
+    assert page.locator("feDisplacementMap").count()==0
+    page.evaluate("""delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))""")
     page.wait_for_function('document.querySelector("nav").style.getPropertyValue("--refraction")')
     page.add_style_tag(content='#aura{background:repeating-linear-gradient(115deg,#181830 0 10px,#abdeff 11px 16px,#181830 18px 40px)!important}#aura:before{display:none}')
     nav = page.locator("nav")

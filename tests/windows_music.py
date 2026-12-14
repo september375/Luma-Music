@@ -15,6 +15,8 @@ with sync_playwright() as pw:
     p.set_default_timeout(6000)
     p.add_init_script("""
       window.isTauri=true;
+      const timer=window.setTimeout.bind(window);
+      window.setTimeout=(fn,ms,...args)=>timer(fn,ms===30000?250:ms,...args);
       window.calls=[];
       window.nativeCalls=[];
       window.__TAURI_INTERNALS__={transformCallback:()=>1,unregisterCallback:()=>{},invoke:async(cmd,args)=>{
@@ -39,8 +41,8 @@ with sync_playwright() as pw:
     p.press("#search","Enter")
     first=p.locator('[data-do="remote:0"]')
     first.hover()
-    p.wait_for_function("calls.some(c=>c.op==='prime')")
-    assert p.evaluate("calls")==[dict(op="prime",request="0",id="abcdefghij0")]
+    p.wait_for_timeout(520)
+    assert p.evaluate("calls")==[]
     first.click()
     p.wait_for_function("calls.at(-1)?.op==='load'")
     p.wait_for_selector('.buffering[aria-busy="true"]')
@@ -48,20 +50,24 @@ with sync_playwright() as pw:
     p.wait_for_function("calls.at(-1)?.id==='abcdefghij0'")
     p.click('[data-do="remote:1"]')
     p.wait_for_function("calls.at(-1)?.id==='abcdefghij1'")
-    assert p.evaluate("calls.map(c=>c.op)")==['prime','load','release','load']
-    p.evaluate("send('error',0,calls[1].request)")
+    assert p.evaluate("calls.map(c=>c.op)")==['load','release','load']
+    p.evaluate("send('error',0,calls[0].request)")
     p.evaluate("send('playing')")
     p.wait_for_selector('footer [aria-label=Pause]')
     p.evaluate("send('time',13)")
     p.wait_for_function("document.querySelector('footer .elapsed').textContent.includes('13')")
     p.click('footer [aria-label=Pause]')
     assert p.evaluate("calls.at(-1).op")=='pause'
+    p.wait_for_timeout(350)
+    assert 'idle' not in p.evaluate('calls.map(c=>c.op)')
     p.click('footer [aria-label=Play]')
     assert p.evaluate("calls.at(-1).op")=='play'
     p.evaluate("send('ended',135)")
     p.wait_for_function("calls.at(-1)?.id==='abcdefghij2'")
     p.evaluate("send('error')")
     p.wait_for_selector("output.show:text('HTTP 403')")
+    p.wait_for_function("calls.at(-1)?.op==='idle'")
+    assert p.evaluate("calls.at(-2).op")== 'release'
     assert 'music_audio' not in p.evaluate("nativeCalls")
     assert not p.locator("video,iframe").count() and len(b.contexts[0].pages)==1
     assert not errors,errors
