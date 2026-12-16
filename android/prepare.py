@@ -128,3 +128,19 @@ if "private val galleryBridge" not in source:
     if "galleryBridge.attach(webView)" not in source:
         raise RuntimeError("Missing Android gallery attachment")
     activity.write_text(source)
+
+
+# The service and player run in the same process. Only the app may start it.
+shutil.copyfile(Path(__file__).with_name("PlaybackService.kt"), activity.with_name("PlaybackService.kt"))
+tree = ET.parse(path)
+root = tree.getroot()
+for permission in ("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK"):
+    name = "android.permission." + permission
+    if not any(e.get(android+"name") == name for e in root.findall("uses-permission")):
+        root.insert(0, ET.Element("uses-permission", {android+"name": name}))
+application = root.find("application")
+if not any(e.get(android+"name") == ".PlaybackService" for e in application.findall("service")):
+    ET.SubElement(application, "service", {
+        android+"name": ".PlaybackService", android+"exported": "false",
+        android+"foregroundServiceType": "mediaPlayback"})
+tree.write(path, encoding="utf-8", xml_declaration=True)

@@ -1,7 +1,7 @@
 // Shared media controls for the Android and Windows native bridges.
 let sequence = 0;
 export class AndroidAudio {
-  constructor(bridge, id, time, volume, stateChanged) {
+  constructor(bridge, id, time, volume, stateChanged, metadata) {
     this.bridge = bridge;
     this.request = String(++sequence);
     this.paused = true;
@@ -39,6 +39,10 @@ export class AndroidAudio {
           if (this.waiting) this.finish(Error(this.detail));
           else this.onerror?.();
           break;
+        case "next":
+        case "prev":
+          this.oncontrol?.(msg.event);
+          break;
         case "time":
           this.ontimeupdate?.();
       }
@@ -50,7 +54,13 @@ export class AndroidAudio {
         () => this.finish(Error("Native audio timed out.")),
         60000,
       );
-      this.send("load", { id: id.slice(3), time, volume });
+      this.send("load", {
+        id: id.slice(3),
+        time,
+        volume,
+        title: metadata?.title,
+        artist: metadata?.artist,
+      });
     });
   }
 

@@ -92,6 +92,16 @@ internal class AndroidMusic(private val context: Context) {
     private var gain = 1f
     private var position = 0L
     private var wantsPlay = true
+    private var timer: Job? = null
+    private var stopLater: Job? = null
+    private val service = android.content.Intent(context, PlaybackService::class.java)
+    private fun command(op: String) {
+        when (op) {
+            "play" -> { wantsPlay = true; player?.play() }
+            "pause" -> { wantsPlay = false; player?.pause() }
+            "prev", "next" -> send(op)
+        }
+    }
 
     fun attach(view: WebView) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
@@ -103,7 +113,10 @@ internal class AndroidMusic(private val context: Context) {
             if (!key.matches(Regex("[0-9]{1,18}"))) return@addWebMessageListener
             val pos = (args.optDouble("time", 0.0) * 1000).toLong().coerceIn(0L, 86400000L)
             val volume = args.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f)
-            if (key == "0" && args.optString("op") == "prime") {
+            if (key == "0" && args.optString("op") == "releases") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://github.com/september375/Luma-Music/releases/latest")))
+            } else if (key == "0" && args.optString("op") == "prime") {
                 lazyResolver.value.prime(args.optString("id"))
             } else if (args.optString("op") == "load") {
                 val id = args.optString("id")
@@ -114,6 +127,12 @@ internal class AndroidMusic(private val context: Context) {
                 gain = volume
                 position = pos
                 wantsPlay = true
+                PlaybackService.title = args.optString("title").take(200)
+                PlaybackService.artist = args.optString("artist").take(200)
+                PlaybackService.control = ::command
+                stopLater?.cancel()
+                if (PlaybackService.active == null) runCatching { context.startForegroundService(service) }
+                else PlaybackService.active?.refresh()
                 start(id, false)
             } else if (key == request) {
                 when (args.optString("op")) {
@@ -122,6 +141,14 @@ internal class AndroidMusic(private val context: Context) {
                     "seek" -> { position = pos; player?.seekTo(pos) }
                     "volume" -> { gain = volume; player?.volume = gain }
                     "prime" -> if (player?.isPlaying == true) lazyResolver.value.prime(args.optString("id"))
+                    "sleep" -> {
+                        timer?.cancel()
+                        val until = args.optLong("until")
+                        if (until > 0L) timer = scope.launch {
+                            delay((until - System.currentTimeMillis()).coerceIn(0L, 86400000L))
+                            command("pause")
+                        }
+                    }
                     "release" -> reset()
                 }
             }
@@ -129,6 +156,11 @@ internal class AndroidMusic(private val context: Context) {
     }
 
     private fun send(event: String, detail: String = "") {
+        if (event == "playing" || event == "paused" || event == "ended" || event == "error") {
+            PlaybackService.playing = event == "playing"
+            PlaybackService.active?.refresh()
+            if (event == "error") context.stopService(service)
+        }
         val p = player
         val data = JSONObject().put("request", request).put("event", event)
             .put("time", (p?.currentPosition ?: position).coerceAtLeast(0L) / 1000.0)
@@ -160,6 +192,7 @@ internal class AndroidMusic(private val context: Context) {
                 player = p
                 p.setAudioAttributes(AudioAttributes.DEFAULT, true)
                 p.setHandleAudioBecomingNoisy(true)
+                p.setWakeMode(C.WAKE_MODE_NETWORK)
                 p.volume = gain
                 p.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -202,6 +235,14 @@ internal class AndroidMusic(private val context: Context) {
     }
 
     private fun reset() {
+        timer?.cancel()
+        PlaybackService.control = null
+        PlaybackService.playing = false
+        stopLater?.cancel()
+        stopLater = scope.launch {
+            delay(1500)
+            if (PlaybackService.control == null) context.stopService(service)
+        }
         work?.cancel()
         work = null
         reply = null
@@ -214,6 +255,8 @@ internal class AndroidMusic(private val context: Context) {
     fun destroy() {
         reset()
         scope.cancel()
+        context.stopService(service)
         if (lazyResolver.isInitialized()) lazyResolver.value.close()
     }
 }
+

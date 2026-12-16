@@ -1572,3 +1572,89 @@ body[data-theme="Glass"]:not(.fast) .shelf-head button {
 }
 /* The magnifier belongs above the refracted search backdrop. */
 body[data-theme="Glass"]:not(.fast) #back:after { z-index: 1; }
+
+/* Listening room */
+.recap {
+  background:
+    radial-gradient(ellipse at 100% 0%, var(--accent), transparent 68%),
+    linear-gradient(126deg, #171421, #392849);
+  padding: clamp(22px, 4vw, 48px);
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  color: white;
+  margin: 8px 0 26px;
+  overflow-wrap: anywhere;
+}
+.recap h2 {
+  font-size: clamp(44px, 7vw, 88px);
+  line-height: 1.18;
+  letter-spacing: -0.055em;
+  margin: 16px 0 4px;
+}
+.recap p,
+.recap small {
+  color: #fffe;
+}
+.recap strong {
+  display: block;
+  margin-top: 22px;
+}
+.recap small {
+  letter-spacing: 0.16em;
+}
+.recap ~ .actions,
+.now .actions,
+.lyric-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recap ~ .actions {
+  margin: 14px 0 24px;
+}
+#spectrum {
+  width: min(100%, 480px);
+  height: auto;
+  display: block;
+  margin: 16px auto;
+}
+body.immersive :is(aside, footer, nav, header) {
+  display: none;
+}
+body.immersive main {
+  inset: 0;
+  padding-top: env(safe-area-inset-top);
+  bottom: env(safe-area-inset-bottom);
+}
+body.immersive article {
+  padding-top: 12px;
+}
+body.immersive .line {
+  font-size: clamp(24px, 4vw, 64px);
+  max-width: 1100px;
+  margin: auto;
+}
+.lyric-tools {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  padding: 10px;
+  border-radius: 18px;
+  z-index: 1;
+}
+dialog textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  border: 1px solid var(--line);
+  color: inherit;
+  background: var(--hover);
+  border-radius: 12px;
+  min-height: 85px;
+  padding: 12px;
+  margin: 14px 0;
+}
+.now .art,
+footer .summary {
+  touch-action: pan-y;
+}

@@ -1,6 +1,7 @@
 mod audio;
 mod database;
 mod innertube;
+mod integrations;
 #[cfg(windows)]
 mod windows_player;
 
@@ -71,6 +72,17 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                app.manage(integrations::Discord::default());
+                if option_env!("LUMA_UPDATE_PUBLIC_KEY").is_some() {
+                    app.handle()
+                        .plugin(tauri_plugin_updater::Builder::new().build())?;
+                }
+                if let Err(e) = integrations::tray(app) {
+                    eprintln!("Tray unavailable: {e}");
+                }
+            }
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(innertube::client().map_err(std::io::Error::other)?);
@@ -80,6 +92,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            integrations::lyrics_lookup,
+            integrations::presence,
+            integrations::latest_version,
+            integrations::open_releases,
+            integrations::signed_update,
             audio::decode_audio,
             library,
             music_browse,

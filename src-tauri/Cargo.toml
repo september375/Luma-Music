@@ -1,6 +1,6 @@
 [package]
 name="luma-music"
-version="1.0.0"
+version="1.2.0"
 edition="2021"
 license="MIT"
 
@@ -12,7 +12,7 @@ crate-type=["staticlib","cdylib","rlib"]
 tauri-build={version="2",features=[]}
 
 [dependencies]
-tauri={version="2",features=[]}
+tauri={version="2",features=["tray-icon"]}
 tauri-plugin-dialog="2"
 tauri-plugin-fs="2"
 serde_json="1"
@@ -31,3 +31,7 @@ codegen-units=1
 # QuickJS does not ship generated bindings for Android targets.
 [target.'cfg(target_os = "android")'.dependencies]
 rquickjs-sys={version="=0.9.0",features=["bindgen"]}
+
+[target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
+discord-rich-presence = "0.2"
+tauri-plugin-updater = "2"

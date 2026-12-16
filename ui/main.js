@@ -1,3 +1,14 @@
+import {
+  presets,
+  month,
+  summary,
+  record,
+  recommendations,
+  receive,
+  handoff,
+} from "./listening.js";
+import { call } from "./platform.js";
+import { listen } from "@tauri-apps/api/event";
 import { syncGlass } from "./glass.js";
 import {
   remember,
@@ -116,6 +127,7 @@ const pages = [
   "Recently Played",
   "Playback Queue",
   "Settings",
+  "Listening room",
 ];
 const symbols = [
   House,
@@ -129,6 +141,7 @@ const symbols = [
   History,
   ListEnd,
   Settings,
+  AudioLines,
 ];
 const defaults = () => ({
   theme: "Glass",
@@ -143,8 +156,15 @@ const defaults = () => ({
   collapsed: false,
   eq: [0, 0, 0, 0, 0],
   fade: 0,
+  radio: false,
+  visual: true,
+  discord: false,
+  client: "",
+  updates: true,
 });
 let s = {
+  book: {},
+  follows: [],
   tracks: [],
   lists: [],
   queue: [],
@@ -171,6 +191,7 @@ function referencedIds() {
     s.id,
     ...s.queue,
     ...s.recent,
+    ...Object.values(s.book).flatMap((bucket) => Object.keys(bucket)),
     ...s.likes,
     ...s.lists.flatMap((p) => p.ids),
   ]);
@@ -243,6 +264,8 @@ const player = new Player(
 const byId = (id) => local.get(id),
   ids = (arr) => arr.map(byId).filter(Boolean),
   list = () => s.lists.find((p) => p.id === arg);
+const constrained =
+  (navigator.deviceMemory || 8) <= 4 || /Android/i.test(navigator.userAgent);
 const mobile = () =>
   matchMedia("(max-width: 760px), (pointer:coarse) and (max-height:520px)")
     .matches;
@@ -316,6 +339,7 @@ function navigation() {
   $("#add").innerHTML = btn("import", Plus, "Import audio", "", "primary");
 }
 function go(v, a = "", push = true) {
+  document.body.classList.remove("immersive");
   if (push && (view !== v || arg !== a))
     historyStack.push([view, arg, search.value, mode]);
   if (historyStack.length > 40) historyStack.shift();
@@ -355,6 +379,8 @@ function go(v, a = "", push = true) {
     query();
 }
 function back() {
+  if (document.body.classList.contains("immersive"))
+    return document.body.classList.remove("immersive");
   if (dialog.open) return dialog.close();
   const [v, a, q, m] = historyStack.pop() || ["Home", "", "", "Music"];
   mode = m;
@@ -381,7 +407,7 @@ const urls = new Map(),
   observed = new Set();
 let loads = 0;
 function drain() {
-  while (loads < (s.pref.fast ? 2 : 3) && waiting.size) {
+  while (loads < (s.pref.fast || constrained ? 2 : 3) && waiting.size) {
     const img = waiting.values().next().value;
     waiting.delete(img);
     if (!img.isConnected) continue;
@@ -411,7 +437,7 @@ async function loadArt(img) {
     if (task) urls.delete(k);
     else task = media(k).then((b) => (b ? URL.createObjectURL(b) : ""));
     urls.set(k, task);
-    trimArt(s.pref.fast ? 12 : 24);
+    trimArt(s.pref.fast ? 10 : constrained ? 15 : 24);
     const u = await task;
     if (img.isConnected && img.dataset.key === k && img.dataset.visible && u)
       img.src = u;
@@ -438,7 +464,7 @@ const observer = new IntersectionObserver(
     }
     drain();
   },
-  { rootMargin: "180px" },
+  { rootMargin: constrained ? "100px" : "180px" },
 );
 function watch(root = article) {
   for (const img of observed)
@@ -884,7 +910,7 @@ async function discoverPage(gen) {
 }
 function cachePage(key, data) {
   pagesCache.set(key, { data, expires: Date.now() + 300000 });
-  while (pagesCache.size > (s.pref.fast ? 3 : 8))
+  while (pagesCache.size > (s.pref.fast ? 3 : constrained ? 4 : 8))
     pagesCache.delete(pagesCache.keys().next().value);
 }
 
@@ -1116,6 +1142,270 @@ async function query(more = false) {
     }
   }
 }
+let sleepUntil = 0,
+  sleepJob,
+  period = month().slice(0, 4),
+  mixTab = "Top",
+  lastAudio,
+  lastTime = 0,
+  lastWall = 0,
+  played = 0;
+let radioPending = false,
+  visualFrame,
+  discordState = "",
+  lastFlush = 0;
+function sampling() {
+  const a = player.a,
+    now = performance.now(),
+    time = player.time;
+  if (lastAudio !== a) {
+    lastAudio = a;
+    played = 0;
+    lastTime = time;
+    lastWall = now;
+  }
+  const delta = time - lastTime;
+  if (
+    player.playing &&
+    delta > 0 &&
+    delta <= Math.min(6, (now - lastWall) / 1000 + 0.45)
+  ) {
+    const threshold = Math.min(30, (player.current?.duration || 60) / 2);
+    record(
+      s.book,
+      s.id,
+      delta,
+      played < threshold && played + delta >= threshold,
+    );
+    played += delta;
+    if (now - lastFlush > 60000) {
+      lastFlush = now;
+      save();
+    }
+  }
+  lastTime = time;
+  lastWall = now;
+  if (sleepUntil && Date.now() >= sleepUntil) {
+    sleepUntil = 0;
+    player.pause();
+    toast("Sleep timer finished");
+  }
+}
+let radioCursor;
+async function extendRadio() {
+  const seed = player.current,
+    token = player.token,
+    queue = s.queue;
+  if (!s.pref.radio || !seed || radioPending || navigator.onLine === false)
+    return false;
+  radioPending = true;
+  const changed = () =>
+    player.token !== token || queue !== s.queue || s.id !== seed.id;
+  try {
+    const artist = (seed.artist || seed.title).slice(0, 150);
+    const fallback = s.recent
+      .map(byId)
+      .find((t) => t?.artist && t.artist !== artist);
+    let q = artist,
+      page = radioCursor?.q === q ? radioCursor.page : "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = await browseMusic(
+        { mode: "Music", q, page },
+        new AbortController(),
+      );
+      if (changed()) return true;
+      if (!s.pref.radio) return false;
+      const next = player.next(1, true);
+      if (next) {
+        player.play(next);
+        return true;
+      }
+      const picks = recommendations(result.items, queue, s.recent);
+      if (picks.length) {
+        // Finish the current result page before following its continuation.
+        radioCursor = {
+          q,
+          page: picks.length === 8 ? page : result.next || "",
+        };
+        for (const t of picks) {
+          if (!local.has(t.id)) local.set(t.id, t);
+          queue.push(t.id);
+        }
+        if (queue.length > 200) queue.splice(0, queue.length - 200);
+        player.play(picks[0].id);
+        return true;
+      }
+      page = result.next || "";
+      if (!page)
+        q = (
+          attempt === 0 ? fallback?.artist || seed.title : seed.title + " mix"
+        ).slice(0, 150);
+    }
+    radioCursor = null;
+    return false;
+  } catch {
+    radioCursor = null;
+    if (!changed()) toast("Radio unavailable. Check your connection.");
+    return changed();
+  } finally {
+    radioPending = false;
+  }
+}
+function studio() {
+  const report = summary(s.book, period, byId);
+  const tabs = {
+    Top: () => report.tracks,
+    Following: () =>
+      [...local.values()].filter((t) => s.follows.includes(t.artist)),
+    Rediscover: () =>
+      ids(s.likes.filter((id) => !s.recent.slice(0, 20).includes(id))),
+    Offline: () => s.tracks,
+  };
+  const periods = [
+    ...new Set([
+      month().slice(0, 4),
+      ...Object.keys(s.book).map((k) => k.slice(0, 4)),
+      ...Object.keys(s.book).sort().reverse(),
+    ]),
+  ];
+  const list = tabs[mixTab]();
+  return `<section class="recap"><small>LUMA WRAPPED · ${esc(period)}</small>
+  <h2>${Math.floor(report.seconds / 60).toLocaleString()} min</h2>
+  <p>${report.plays} plays · ${report.artists.length} artists</p>
+  <strong>${esc(report.artists[0] ? "Top artist · " + report.artists[0] : "Play music to start your recap")}</strong>
+  </section><h2>Time Machine</h2><div class="actions">${periods.map((p) => pill("period:" + p, null, p, p === period ? "primary" : "")).join("")}</div>
+  <h2>Smart playlists</h2><div class="actions">${Object.keys(tabs)
+    .map((k) => pill("smart:" + k, null, k, k === mixTab ? "primary" : ""))
+    .join("")}</div>
+  ${mixTab === "Following" ? "<p>Saved tracks by artists you follow. Tap an artist to search.</p><div class='actions'>" + s.follows.map((name, i) => pill("findFollow:" + i, Mic2, name)).join("") + "</div>" : ""}
+  ${mixTab === "Rediscover" ? "<p>Favourites outside your last 20 songs.</p>" : ""}
+  ${mixTab === "Offline" ? pill("import", FileAudio, "Import audio") : ""}
+  ${list.length ? trackTable(list) : "<p>No matches yet.</p>"}`;
+}
+function extras(field) {
+  return `<h2>Listening</h2><div class="actions">${pill("studio", History, "Wrapped & smart playlists") + pill("timer", Disc3, "Sleep timer") + pill("connect", AudioLines, "Luma Connect")}</div>
+  ${field("radio", "Keep playing with artist radio")}
+  ${field("visual", "Spectrum on local tracks")}
+  ${native && !/Android/i.test(navigator.userAgent) ? field("discord", "Share playback with Discord") + pill("discordId", Settings, "Discord application ID") : ""}
+  ${native ? field("updates", "Check for releases automatically") + pill("updates", Download, "Check for updates") : ""}
+  <h2>Local equalizer</h2><div class="actions">${Object.entries(presets)
+    .map(([k, v]) =>
+      pill(
+        "preset:" + k,
+        null,
+        k,
+        String(v) === String(s.pref.eq) ? "primary" : "",
+      ),
+    )
+    .join("")}</div>`;
+}
+function setSleep(minutes) {
+  clearTimeout(sleepJob);
+  sleepUntil = minutes ? Date.now() + minutes * 60000 : 0;
+  if (minutes)
+    sleepJob = setTimeout(
+      () => {
+        sampling();
+      },
+      minutes * 60000 + 10,
+    );
+  if (window.LumaAudio) player.a?.send?.("sleep", { until: sleepUntil });
+  toast(minutes ? "Pausing in " + minutes + " minutes" : "Sleep timer off");
+}
+async function fetchLyrics() {
+  const t = player.current;
+  if (!t) return;
+  toast("Checking LRCLIB…");
+  const raw = await call("lyrics_lookup", {
+    title: t.title,
+    artist: t.artist || "",
+    album: t.album || "",
+    duration: Math.round(t.duration || 0),
+  });
+  const lines = lrc(raw);
+  if (!lines.length) throw Error("No synced lyrics found.");
+  t.lines = lines;
+  save();
+  if (view === "Lyrics" && player.current === t) draw();
+}
+function spectrum() {
+  cancelAnimationFrame(visualFrame);
+  if (player.analyser) {
+    try {
+      player.filters[player.filters.length - 1].disconnect(player.analyser);
+    } catch {}
+  }
+  const canvas = $("#spectrum");
+  if (
+    !canvas ||
+    !player.playing ||
+    document.hidden ||
+    !player.a?.g ||
+    s.pref.fast
+  )
+    return;
+  const ctx = canvas.getContext("2d"),
+    an = (player.analyser ??= player.ctx.createAnalyser());
+  an.fftSize = 256;
+  player.filters[player.filters.length - 1].connect(an);
+  const bins = new Uint8Array(an.frequencyBinCount);
+  ctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--accent");
+  let last = -100;
+  function paint(now) {
+    if (!canvas.isConnected || !player.playing || document.hidden) return;
+    if (now - last >= 48) {
+      an.getByteFrequencyData(bins);
+      ctx.clearRect(0, 0, 480, 72);
+      for (let i = 0; i < 60; i++) {
+        const h = 2 + bins[i] * 0.26;
+        ctx.fillRect(i * 8, 36 - h / 2, 5, h);
+      }
+      last = now;
+    }
+    visualFrame = requestAnimationFrame(paint);
+  }
+  paint(0);
+}
+function presence() {
+  if (!native || /Android/i.test(navigator.userAgent)) return;
+  const client = s.pref.discord ? s.pref.client : "";
+  const state = client && player.playing ? client + s.id : "";
+  if (state === discordState) return;
+  discordState = state;
+  call("presence", {
+    client,
+    title: state ? player.current.title : "",
+    artist: player.current?.artist || "",
+  }).catch((e) => {
+    if (state) toast(e);
+  });
+}
+async function releasesCheck(manual) {
+  try {
+    const signed = await call("signed_update", { install: false }).catch(
+      () => null,
+    );
+    const version = signed ?? (await call("latest_version"));
+    if (version && !manual && dialog.open) return;
+    if (version)
+      popup(
+        "<h2>Luma " +
+          esc(version) +
+          " is available</h2>" +
+          (signed ? pill("install", Download, "Install signed update") : "") +
+          pill("releasePage", Download, "Open GitHub releases"),
+      );
+    else if (manual) toast("You're up to date");
+  } catch (e) {
+    if (manual) toast(e);
+  }
+}
+
+player.radio = extendRadio;
+player.onTrack = (a) => {
+  if (window.LumaAudio && sleepUntil) a.send?.("sleep", { until: sleepUntil });
+  a.oncontrol = (key) => run(key);
+};
 function draw() {
   clearTimeout(homeTimer);
   homeRows.clear();
@@ -1149,12 +1439,25 @@ function draw() {
             ? now()
             : view === "Lyrics"
               ? lyrics()
-              : localPage());
+              : view === "Listening room"
+                ? studio()
+                : localPage());
   if (view === "Home") {
     const box = $("#home-picks");
-    homeTimer = setTimeout(() => fillHome(box), 450);
+    homeTimer = setTimeout(() => {
+      if (!box?.isConnected) return;
+      if (window.requestIdleCallback)
+        requestIdleCallback(
+          () => {
+            if (box.isConnected) fillHome(box);
+          },
+          { timeout: 700 },
+        );
+      else fillHome(box);
+    }, 350);
   }
   watch();
+  spectrum();
   waves();
   syncGlass();
   highlight();
@@ -1206,6 +1509,7 @@ function like(id) {
 }
 let previousBar = "";
 function bar() {
+  presence();
   const t = player.current || byId(s.queue[0]) || s.tracks[0];
   const footer = $("footer");
   const markup = t
@@ -1225,13 +1529,19 @@ function now() {
   const t = player.current || byId(s.queue[0]) || s.tracks[0];
   return !t
     ? empty("Choose music", "Import your first track.", add)
-    : `<section class="now">${art(t, true)}<div><small>NOW PLAYING</small><h2>${esc(t.title)}</h2><p>${esc(t.artist)}</p>${progress() + controls() + volume()}<div class="actions">${like(t.id) + btn("stop", Square, "Stop") + btn("lyrics", AudioLines, "Lyrics") + btn("nav:9", ListEnd, "Playback queue") + btn("nav:10", SlidersHorizontal, "Equalizer")}</div></div></section>`;
+    : `<section class="now">${art(t, true)}<div><small>NOW PLAYING</small><h2>${esc(t.title)}</h2><p>${esc(t.artist)}</p>${s.pref.visual && player.a?.g && !s.pref.fast ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}${progress() + controls() + volume()}<div class="actions">${like(t.id) + btn("stop", Square, "Stop") + btn("lyrics", AudioLines, "Lyrics") + btn("nav:9", ListEnd, "Playback queue") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("timer", Disc3, "Sleep timer") + btn("focus", Expand, "Focus mode") + btn("connect", AudioLines, "Luma Connect") + btn("menu:" + t.id, Ellipsis, "Track options")}</div></div></section>`;
 }
 function lyrics() {
   const t = player.current;
   return !t
-    ? empty("Play a local song", "Start playback to attach lyrics.")
-    : pill("lrc", Import, "Load LRC file") +
+    ? empty("Play a song", "Start playback to attach lyrics.")
+    : '<div class="actions lyric-tools">' +
+        btn("focus", Expand, "Toggle fullscreen lyrics") +
+        btn("now", Music2, "Now playing") +
+        btn("toggle", player.playing ? Pause : Play, "Play or pause") +
+        (native ? pill("lookup", Search, "Find on LRCLIB") : "") +
+        pill("lrc", Import, "Load LRC file") +
+        "</div>" +
         (t.lines?.length
           ? t.lines
               .map(
@@ -1253,6 +1563,7 @@ function savePosition() {
   } catch {}
 }
 function tick() {
+  sampling();
   const d =
     player.current?.duration ||
     byId(s.queue[0])?.duration ||
@@ -1298,7 +1609,7 @@ function settings() {
 ${field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
-<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
+${extras(field)}<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
 ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
 <h2>Accounts & discovery</h2><div class="actions">${pill("bring", Import, "Import playlists") + pill("forgetSearch", Trash2, "Clear search history")}</div>
 <div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults")}</div></section>`;
@@ -1451,6 +1762,13 @@ function menu(id) {
   const t = byId(id);
   popup(
     label(t) +
+      (t.artist
+        ? pill(
+            "follow:" + id,
+            Mic2,
+            s.follows.includes(t.artist) ? "Unfollow artist" : "Follow artist",
+          )
+        : "") +
       pill("like:" + id, Heart, s.likes.includes(id) ? "Unlike" : "Like") +
       pill("enqueue:" + id, ListEnd, "Add to queue") +
       pill("after:" + id, SkipForward, "Play next") +
@@ -1680,6 +1998,107 @@ async function action(code) {
     return go("Search");
   }
   switch (k) {
+    case "studio":
+      return go("Listening room");
+    case "smart":
+      mixTab = a;
+      return draw();
+    case "period":
+      period = a;
+      mixTab = "Top";
+      return draw();
+    case "findFollow":
+      search.value = s.follows[i];
+      mode = "Music";
+      return go("Search");
+    case "follow": {
+      const name = byId(a)?.artist;
+      if (!name) return;
+      const following = s.follows.includes(name);
+      s.follows = following
+        ? s.follows.filter((n) => n !== name)
+        : [name, ...s.follows];
+      toast((following ? "Unfollowed " : "Following ") + name);
+      break;
+    }
+    case "preset":
+      s.pref.eq = [...presets[a]];
+      player.apply();
+      break;
+    case "lookup":
+      return fetchLyrics();
+    case "focus":
+      document.body.classList.toggle("immersive");
+      return;
+    case "timer":
+      return popup(
+        "<h2>Sleep timer</h2>" +
+          (sleepUntil
+            ? "<p>Pausing at " +
+              new Date(sleepUntil).toLocaleTimeString() +
+              "</p>"
+            : "") +
+          [15, 30, 45, 60, 90, 0]
+            .map((n) => pill("sleep:" + n, null, n ? n + " min" : "Off"))
+            .join(""),
+      );
+    case "sleep":
+      return setSleep(i);
+    case "connect": {
+      const code = handoff(player.current, player.time);
+      return popup(`<h2>Luma Connect</h2><p>Copy this code to another device to resume a YouTube Music track.</p>
+      ${code ? '<textarea readonly id="outgoing">' + esc(code) + "</textarea>" + pill("copy", null, "Copy code") : "<p>Start an online track to share it.</p>"}
+      <textarea id="incoming" maxlength="2048" placeholder="Paste a code"></textarea>${pill("receive", Play, "Resume here")}`);
+    }
+    case "copy": {
+      const value = $("#outgoing").value;
+      try {
+        await navigator.clipboard.writeText(value);
+        toast("Code copied");
+      } catch {
+        dialog.showModal();
+        $("#outgoing").select();
+      }
+      return;
+    }
+    case "receive": {
+      const { track, time } = receive($("#incoming").value);
+      if (!local.has(track.id)) local.set(track.id, track);
+      s.queue = [track.id];
+      return player.play(track.id, time);
+    }
+    case "discordId":
+      return popup(
+        '<h2>Discord Rich Presence</h2><p>Enter your Discord application ID. No token is needed.</p><input id="client" inputmode="numeric" maxlength="20" value="' +
+          esc(s.pref.client) +
+          '">' +
+          pill("client", Check, "Save ID"),
+      );
+    case "client": {
+      const value = $("#client").value.trim();
+      if (!/^\d{16,20}$/.test(value))
+        throw Error("Enter a numeric Discord application ID");
+      s.pref.client = value;
+      presence();
+      break;
+    }
+    case "updates":
+      return releasesCheck(true);
+    case "install":
+      saveNow();
+      await chain;
+      toast("Downloading signed update…");
+      return call("signed_update", { install: true });
+    case "releasePage":
+      if (window.LumaAudio)
+        return window.LumaAudio.postMessage(
+          JSON.stringify({ request: "0", op: "releases" }),
+        );
+      return call("open_releases");
+    case "quit":
+      saveNow();
+      await chain;
+      return exit(0);
     case "slide": {
       const rail = $("#rail-" + parts[0]);
       rail?.scrollBy({
@@ -2057,6 +2476,7 @@ async function action(code) {
       break;
     case "reset":
       s.pref = defaults();
+      presence();
       player.apply();
       break;
   }
@@ -2201,6 +2621,10 @@ document.oninput = (e) => {
     }
     theme();
     player.apply();
+    if (k === "discord") {
+      if (s.pref.discord && !s.pref.client) run("discordId");
+      presence();
+    }
     if (k === "fast") draw();
   }
   save();
@@ -2235,6 +2659,20 @@ document.onkeydown = (e) => {
       } else back();
       return;
     }
+  }
+  if (
+    !navigator.mediaSession &&
+    ["MediaTrackNext", "MediaTrackPrevious", "MediaPlayPause"].includes(e.key)
+  ) {
+    e.preventDefault();
+    run(
+      {
+        MediaTrackNext: "next",
+        MediaTrackPrevious: "prev",
+        MediaPlayPause: "toggle",
+      }[e.key],
+    );
+    return;
   }
   if (dialog.open || e.target.matches("input,textarea")) return;
   if (e.key === "Escape") return back();
@@ -2302,6 +2740,7 @@ document.onvisibilitychange = () => {
   document.body.classList.toggle("hidden", document.hidden);
   syncGlass();
   if (document.hidden) {
+    spectrum();
     saveNow();
     waiting.clear();
     for (const img of observed) {
@@ -2314,6 +2753,7 @@ document.onvisibilitychange = () => {
     observer.disconnect();
     for (const img of observed) observer.observe(img);
     tick();
+    spectrum();
   }
 };
 async function startApp() {
@@ -2362,6 +2802,9 @@ async function startApp() {
     )
       Object.assign(pref, defaults());
     Object.assign(s, v, { pref });
+    if (!Array.isArray(s.follows)) s.follows = [];
+    if (!s.book || typeof s.book !== "object" || Array.isArray(s.book))
+      s.book = {};
     if (Array.isArray(v.searchHistory))
       recentQueries.push(
         ...v.searchHistory
@@ -2393,12 +2836,49 @@ async function startApp() {
     readonly = true;
     toast("Library unreadable. Saving disabled to protect existing data.");
   }
+  if (native)
+    setTimeout(() => {
+      if (s.pref.updates) releasesCheck(false);
+    }, 12000);
   status();
   theme();
   navigation();
   draw();
   bar();
 }
+let gesture;
+document.addEventListener(
+  "touchcancel",
+  () => {
+    gesture = null;
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "touchstart",
+  (e) => {
+    gesture =
+      e.touches.length === 1 && e.target.closest("footer .summary")
+        ? e.touches[0]
+        : null;
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "touchend",
+  (e) => {
+    if (!gesture) return;
+    const dx = e.changedTouches[0].clientX - gesture.clientX,
+      dy = e.changedTouches[0].clientY - gesture.clientY;
+    gesture = null;
+    if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
+      if (e.cancelable) e.preventDefault();
+      run(dx < 0 ? "next" : "prev");
+    }
+  },
+  { passive: false },
+);
+if (native) listen("luma-control", (e) => run(e.payload)).catch(() => {});
 startApp();
 if (native && /Android/i.test(navigator.userAgent))
   onBackButtonPress(async () => {

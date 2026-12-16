@@ -131,7 +131,11 @@ export class Player {
     if (dir < 0 && this.time > 4) return this.seek(0);
     const id = this.next(dir, auto);
     if (id) this.play(id, 0, fade);
-    else this.stop();
+    else if (auto && this.s.pref.radio && this.radio) {
+      this.radio().then((handled) => {
+        if (!handled) this.stop();
+      });
+    } else this.stop();
   }
   prepare(track) {
     // Never start a separate native audio process just for a hover.
@@ -182,6 +186,7 @@ export class Player {
         () => {
           if (this.a === audio) this.update();
         },
+        this.lookup(id),
       ));
       try {
         await audio.ready;
@@ -367,6 +372,7 @@ export class Player {
         }, fade * 1000);
       } else this.release(this.a);
       this.a = a;
+      this.onTrack?.(a);
       s.id = id;
       s.time = time;
       if (!s.queue.includes(id)) s.queue.push(id);
