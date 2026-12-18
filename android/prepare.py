@@ -144,3 +144,22 @@ if not any(e.get(android+"name") == ".PlaybackService" for e in application.find
         android+"name": ".PlaybackService", android+"exported": "false",
         android+"foregroundServiceType": "mediaPlayback"})
 tree.write(path, encoding="utf-8", xml_declaration=True)
+
+shutil.copyfile(Path(__file__).with_name("CompanionControls.kt"), activity.with_name("CompanionControls.kt"))
+for folder in ("layout","xml"):
+    (base/"res"/folder).mkdir(parents=True,exist_ok=True)
+(base/"res/layout/luma_widget.xml").write_text("""<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:background="#ED181521" android:padding="8dp">
+<TextView android:id="@+id/luma_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFA3B8" android:textSize="16sp"/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center">""" + "".join(f'<Button android:id="@+id/luma_{key}" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:text="{title}"/>' for key,title in (("prev","Prev"),("toggle","Play"),("next","Next"))) + "</LinearLayout></LinearLayout>")
+(base/"res/xml/luma_widget_info.xml").write_text('<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="220dp" android:minHeight="80dp" android:updatePeriodMillis="0" android:initialLayout="@layout/luma_widget" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>')
+if not any(e.get(android+"name")==".LumaWidget" for e in application.findall("receiver")):
+    receiver=ET.SubElement(application,"receiver",{android+"name":".LumaWidget",android+"exported":"false"})
+    ET.SubElement(ET.SubElement(receiver,"intent-filter"),"action",{android+"name":"android.appwidget.action.APPWIDGET_UPDATE"})
+    ET.SubElement(receiver,"meta-data",{android+"name":"android.appwidget.provider",android+"resource":"@xml/luma_widget_info"})
+tree.write(path, encoding="utf-8", xml_declaration=True)
+(base/"res/xml/luma_automotive.xml").write_text('<automotiveApp><uses name="media"/></automotiveApp>')
+if not any(e.get(android+"name")==".LumaCarBrowser" for e in application.findall("service")):
+    car=ET.SubElement(application,"service",{android+"name":".LumaCarBrowser",android+"exported":"true"})
+    ET.SubElement(ET.SubElement(car,"intent-filter"),"action",{android+"name":"android.media.browse.MediaBrowserService"})
+    ET.SubElement(application,"meta-data",{android+"name":"com.google.android.gms.car.application",android+"resource":"@xml/luma_automotive"})
+tree.write(path, encoding="utf-8", xml_declaration=True)

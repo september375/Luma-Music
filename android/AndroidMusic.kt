@@ -99,7 +99,7 @@ internal class AndroidMusic(private val context: Context) {
         when (op) {
             "play" -> { wantsPlay = true; player?.play() }
             "pause" -> { wantsPlay = false; player?.pause() }
-            "prev", "next" -> send(op)
+            "prev", "next", "shake" -> send(op)
         }
     }
 
@@ -113,7 +113,19 @@ internal class AndroidMusic(private val context: Context) {
             if (!key.matches(Regex("[0-9]{1,18}"))) return@addWebMessageListener
             val pos = (args.optDouble("time", 0.0) * 1000).toLong().coerceIn(0L, 86400000L)
             val volume = args.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f)
-            if (key == "0" && args.optString("op") == "releases") {
+            if (key == "0" && args.optString("op") == "options") {
+                PlaybackService.shake = args.optBoolean("shake")
+                PlaybackService.headphones = args.optBoolean("headphones")
+                PlaybackService.reverseKeys = args.optBoolean("reverseKeys")
+                PlaybackService.battery = args.optBoolean("battery")
+                PlaybackService.material = args.optBoolean("material")
+                if (!args.optBoolean("lockLyrics")) PlaybackService.line = ""
+                PlaybackService.active?.companions?.configure()
+                PlaybackService.active?.refresh()
+            } else if (key == "0" && args.optString("op") == "line") {
+                PlaybackService.line = args.optString("line").take(200)
+                PlaybackService.active?.refresh()
+            } else if (key == "0" && args.optString("op") == "releases") {
                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                     android.net.Uri.parse("https://github.com/september375/Luma-Music/releases/latest")))
             } else if (key == "0" && args.optString("op") == "prime") {
@@ -127,6 +139,7 @@ internal class AndroidMusic(private val context: Context) {
                 gain = volume
                 position = pos
                 wantsPlay = true
+                PlaybackService.line = ""
                 PlaybackService.title = args.optString("title").take(200)
                 PlaybackService.artist = args.optString("artist").take(200)
                 PlaybackService.control = ::command

@@ -20,6 +20,8 @@
     "lucide": "^1.91.0",
     "music-metadata": "^11.16.1",
     "prettier": "^3.10.2"
+  },
+  "dependencies": {
+    "qrcode-generator": "^1.4.4"
   }
 }
-

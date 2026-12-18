@@ -1,0 +1,155 @@
+import {LineEdit,Slider,ListView} from "std-widgets.slint";
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback hit();
+    height:36px; min-width:40px; border-radius:14px;
+    background:active ? #ff829d : touch.has-hover ? #ffffff26 : #ffffff0d;
+    Text {text:root.label;color:root.active ? #221523 : #fff3fc;font-size:13px;font-weight:600;horizontal-alignment:center;vertical-alignment:center;}
+    touch:=TouchArea {clicked=>{root.hit();}}
+}
+export component Player inherits Window {
+ title:"Luma Native";preferred-width:1000px;preferred-height:680px;min-width:410px;min-height:430px;
+ in-out property <bool> widget; in property <color> tint:#452638;
+ in property <image> custom-icon;
+ icon:root.custom-icon;
+ in property <bool> pinned; in property <bool> frameless;in property <bool> vinyl;in property <bool> black;in property <bool> atmosphere;
+ always-on-top:root.pinned; no-frame:root.frameless;
+ background:root.black?#000:#13111e;
+ in property <string> song:"Play something";
+ in property <string> artist:"Choose a song from your library";
+ in property <string> status:"";
+ in property <string> page:"Library";
+ in property <string> timecode:"0:00";
+ in property <string> before;
+ in property <string> phrase;
+ in property <string> word;
+ in property <string> prefix;
+ in property <string> after;
+ in property <string> timing;
+ in property <float> progress;
+ in property <float> fill;
+ in property <bool> wide:true;
+ in property <string> eq:"Flat";
+ in property <[float]> levels:[0,0,0,0,0];
+ in property <bool> playing;
+ in property <bool> liked;
+ in property <bool> radio;
+ in property <image> art;
+ in property <[string]> tracks;
+ in property <int> selected:-1;
+ in-out property <bool> focus-mode:false;
+ in-out property <string> input;
+ callback act(string);
+ callback query(string,string);
+ callback choose(int);
+ callback seek(float);
+ callback volume(float);
+ Rectangle {visible:!root.black;background:@linear-gradient(137deg,root.tint 0%,#1c182c 46%,#141420 100%);}
+ VerticalLayout {width:parent.width;height:parent.height;padding:18px;spacing:14px;
+   HorizontalLayout {height:38px;spacing:10px;
+     Text {text:"Luma";color:#fff;font-weight:800;font-size:26px;vertical-alignment:center;width:82px;}
+     search:=LineEdit {text <=> root.input;placeholder-text:"Search YouTube Music…"; accepted(value)=>{root.query("Music",value);}}
+     
+     Chip {width:80px;label:root.focus-mode?"Library":"Focus";hit=>{root.focus-mode=!root.focus-mode;}}
+   }
+   HorizontalLayout {spacing:16px;
+     if !root.focus-mode && root.wide: Rectangle { min-width:330px;
+       horizontal-stretch:4;border-radius:22px;background:#151320aa;border-width:1px;border-color:#ffffff15;
+       VerticalLayout {padding:14px;spacing:9px;
+          HorizontalLayout {spacing:4px;
+           for item in ["Library","Likes","Recent","Queue","More"]: Chip {label:item;active:root.page==item;hit=>{root.act(item);}}
+          }
+          HorizontalLayout {spacing:4px;
+           for item in ["Albums","Artists","Playlists"]:Chip {label:item;hit=>{root.query(item,search.text);}}
+          }
+          Text {text:root.page;color:#fff;font-weight:700;font-size:20px;height:34px;overflow:elide;}
+          ListView {for track[i] in root.tracks: Rectangle {
+             height:46px;border-radius:10px;background:i==root.selected ? #ff829d24 : row.has-hover ? #ffffff12 : transparent;
+             Text {x:10px;y:0px;height:parent.height;width:parent.width - 18px;text:track;color:i==root.selected ? #ffabc0 : #faeff7;vertical-alignment:center;overflow:elide;font-size:14px;}
+             row:=TouchArea {clicked=>{root.choose(i);}}
+          }}
+          HorizontalLayout {spacing:4px;
+            Chip {label:root.radio?"Radio on":"Radio off";active:root.radio;hit=>{root.act("radio");}}
+            Chip {label:"Sleep";hit=>{root.act("sleep");}}
+            Chip {label:"Shuffle";hit=>{root.act("shuffle");}}
+            Chip {label:"Repeat";hit=>{root.act("repeat");}}
+          }
+       }
+     }
+     if !root.wide && !root.focus-mode: Rectangle {
+        VerticalLayout {spacing:8px;
+        HorizontalLayout {spacing:5px;for item in ["Library","Likes","Recent","Queue","More"]: Chip {label:item;hit=>{root.act(item);}}}
+        ListView {for track[i] in root.tracks:Chip {label:track;active:i==root.selected;hit=>{root.choose(i);}}}
+        }
+     }
+     if root.wide || root.focus-mode: Rectangle {
+       horizontal-stretch:6;border-radius:22px;background:root.atmosphere && root.playing ? #ff6284.with-alpha(0.04 + root.levels[0]*0.002) : #ffffff0d;border-color:#ffffff1a;border-width:1px;
+       VerticalLayout {padding:24px;spacing:8px;
+        HorizontalLayout {spacing:16px;height:82px;
+          Rectangle {width:82px;border-radius:root.vinyl?41px:16px;background:@linear-gradient(135deg,#f6a48c,#af3a76,#4d3886);clip:true;
+          Text {text:"♪";font-size:40px;color:#fff;horizontal-alignment:center;vertical-alignment:center;}
+          Image {source:root.art;image-fit:cover;}
+ if root.vinyl: Rectangle {border-radius:41px;border-color:#120e19e0;border-width:20px;
+ Rectangle {width:7px;height:7px;border-radius:4px;background:white;x:37px + 30px * cos(root.progress * 9deg);y:37px + 30px * sin(root.progress * 9deg);}
+ TouchArea {clicked=>{root.seek(self.mouse-x/self.width*1000);}}}
+ }
+          VerticalLayout {
+            Text {text:root.song;color:white;font-weight:700;font-size:20px;overflow:elide;vertical-alignment:bottom;}
+            Text {text:root.artist;color:#d4bdcd;overflow:elide;font-size:15px;}
+          }
+        }
+        Text {text:root.before;wrap:word-wrap;overflow:elide;color:#cabac8;font-size:17px;vertical-alignment:bottom;max-height:72px;}
+        lyric:=Rectangle {
+           clip:true; min-height:60px;vertical-stretch:1;
+           property <length> size:root.focus-mode?34px:26px;
+           property <length> filled:min(full.width,lead.width + root.fill*current.width);
+           property <length> shift:max(0px,min(full.width - self.width,self.filled - self.width*0.62));
+           lead:=Text {text:root.prefix;opacity:0;font-size:lyric.size;font-weight:750;}
+           current:=Text {text:root.word;opacity:0;font-size:lyric.size;font-weight:750;}
+           full:=Text {x:0px - lyric.shift;text:root.phrase;color:root.word==""?#fff:#aa92a5;font-size:lyric.size;font-weight:750;}
+           Rectangle {x:0px;y:0px;height:parent.height;width:max(0px,lyric.filled - lyric.shift);clip:true;
+             Text {x:0px - lyric.shift;text:root.phrase;color:#ff91ad;font-size:lyric.size;font-weight:750;}
+           }
+        }
+        Text {text:root.after;color:#c9b7ca;wrap:word-wrap;overflow:elide;max-height:64px;font-size:17px;}
+        HorizontalLayout {height:36px;spacing:10px;
+          Text {text:root.timing;color:#d6a8c9;font-size:12px;overflow:elide;vertical-alignment:center;}
+          HorizontalLayout {width:44px;spacing:3px;
+            for v in root.levels: Rectangle {
+               Rectangle {background:#ff96b1;border-radius:3px;height:root.playing? 3px + v*0.30px:3px;animate height {duration:70ms;}}
+            }
+          }
+          Chip {width:82px;label:"EQ · "+root.eq;hit=>{root.act("eq");}}
+        }
+       }
+     }
+   }
+   Text {height:20px;text:root.status;color:#e0c9db;font-size:13px;overflow:elide;}
+   HorizontalLayout {height:26px;spacing:10px;
+     Slider {maximum:1000;value:root.progress;changed(v)=>{root.seek(v);}}
+     Text {width:110px;text:root.timecode;vertical-alignment:center;color:#fff;horizontal-alignment:right;}
+   }
+   HorizontalLayout {height:38px;spacing:8px;
+      Chip {label:"Prev";hit=>{root.act("prev");}}
+      Chip {label:root.playing?"Pause":"Play";active:true;hit=>{root.act("toggle");}}
+      Chip {label:"Next";hit=>{root.act("next");}}
+      Chip {label:root.liked?"Liked":"Like";active:root.liked;hit=>{root.act("like");}}
+      Chip {label:"Lyrics";hit=>{root.focus-mode=!root.focus-mode;}}
+      Slider {width:90px;maximum:100;value:75;changed(v)=>{root.volume(v);}}
+   }
+ }
+}
+
+export component LyricsWidget inherits Window {
+ title:"Luma Lyrics";always-on-top:true;preferred-width:530px;preferred-height:98px;min-width:300px;min-height:82px;background:#171421;
+ in property <string> line;
+ in property <string> track;
+ callback control(string);
+ HorizontalLayout {padding:12px;spacing:8px;
+ VerticalLayout {Text {text:root.track;overflow:elide;color:#dfbcca;font-size:13px;}
+ Text {text:root.line;overflow:elide;color:#fff;font-size:21px;font-weight:700;wrap:word-wrap;}}
+ Chip {width:56px;label:"Play / II";hit=>{root.control("toggle");}}
+ Chip {width:44px;label:"Next";hit=>{root.control("next");}}
+ }
+}

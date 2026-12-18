@@ -1,0 +1,30 @@
+[package]
+name="luma-native"
+version="2.1.0"
+edition="2021"
+[dependencies]
+slint={version="=1.14.1",default-features=false,features=["std","compat-1-2","backend-winit-x11","renderer-software"]}
+rodio={version="0.20",default-features=false,features=["symphonia-all"]}
+serde_json="1"
+reqwest={version="0.12",default-features=false,features=["json","rustls-tls"]}
+tokio={version="1",features=["rt-multi-thread","time"]}
+rustypipe={version="=0.11.4",default-features=false,features=["rustls-tls-webpki-roots"]}
+regex="1"
+dirs="6"
+lofty="0.22"
+cpal="0.15"
+time="0.3"
+tempfile="3"
+image={version="0.25",default-features=false,features=["jpeg","png","webp"]}
+[profile.release]
+strip=true
+opt-level="s"
+
+[build-dependencies]
+slint-build="=1.14.1"
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = {version="0.27",default-features=false}
+windows = {version="0.58",features=["Media","Media_Playback","Foundation","Win32_Media_Audio","Win32_System_Com","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_UI_Controls","Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_Input_KeyboardAndMouse","Win32_System_Threading"]}
+discord-rich-presence = "0.2.5"
+global-hotkey="0.7"
