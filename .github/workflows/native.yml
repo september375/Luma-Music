@@ -1,0 +1,32 @@
+name: Luma Native
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev
+      - run: cargo test --locked --manifest-path native/Cargo.toml
+      - run: cargo build --locked --release --manifest-path native/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luma-Native-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            native/target/release/luma-native.exe
+            native/target/release/luma-native
+            native/README.md
+            LICENSE
+            docs/RustyPipe-GPL-3.txt
