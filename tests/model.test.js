@@ -26,3 +26,20 @@ test("queue bounds and permutations", () => {
   assert.deepEqual(shuffle(a).sort(), [1, 2, 3]);
   assert.equal(clock(121), "2:01");
 });
+import { wordTimes } from "../ui/model.js";
+test("Enhanced LRC with offsets and a final end marker", () => {
+  const rows = lrc(
+    "[offset:100]\n[00:01.00]<00:01.00>Come <00:01.45>home<00:03.00>",
+  );
+  assert.equal(rows[0].text, "Come home");
+  const w = wordTimes(rows, 0, 5);
+  assert.equal(w[0].t, 0.9);
+  assert.equal(w[1].end, 2.9);
+  assert.equal(w[0].end, w[1].t);
+});
+test("Estimated words end by the next line", () => {
+  const rows = lrc("[00:01]Come home\n[00:02]Again");
+  const w = wordTimes(rows, 0, 10);
+  assert.equal(w[0].t, 1);
+  assert.equal(w[1].end, 2);
+});

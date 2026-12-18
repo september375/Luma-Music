@@ -78,7 +78,7 @@ import {
   pick,
   exportList,
 } from "./platform.js";
-import { clock, move, lrc, shuffle, playlist } from "./model.js";
+import { clock, move, lrc, wordTimes, shuffle, playlist } from "./model.js";
 import { Player } from "./audio.js";
 const $ = (x) => document.querySelector(x),
   all = (x) => [...document.querySelectorAll(x)];
@@ -158,6 +158,7 @@ const defaults = () => ({
   fade: 0,
   radio: false,
   visual: true,
+  autoLyrics: true,
   discord: false,
   client: "",
   updates: true,
@@ -1285,6 +1286,7 @@ function studio() {
 function extras(field) {
   return `<h2>Listening</h2><div class="actions">${pill("studio", History, "Wrapped & smart playlists") + pill("timer", Disc3, "Sleep timer") + pill("connect", AudioLines, "Luma Connect")}</div>
   ${field("radio", "Keep playing with artist radio")}
+  ${native ? field("autoLyrics", "Auto-fetch online lyrics from LRCLIB") : ""}
   ${field("visual", "Spectrum on local tracks")}
   ${native && !/Android/i.test(navigator.userAgent) ? field("discord", "Share playback with Discord") + pill("discordId", Settings, "Discord application ID") : ""}
   ${native ? field("updates", "Check for releases automatically") + pill("updates", Download, "Check for updates") : ""}
@@ -1312,21 +1314,113 @@ function setSleep(minutes) {
   if (window.LumaAudio) player.a?.send?.("sleep", { until: sleepUntil });
   toast(minutes ? "Pausing in " + minutes + " minutes" : "Sleep timer off");
 }
-async function fetchLyrics() {
-  const t = player.current;
-  if (!t) return;
-  toast("Checking LRCLIB…");
-  const raw = await call("lyrics_lookup", {
+const pendingLyrics = new WeakMap(),
+  lyricError = new WeakMap();
+let karaokeFrame,
+  wordNodes = [],
+  activeWords = [],
+  wordIndex = -1;
+async function fetchLyrics(t = player.current, manual = false) {
+  if (!t || !native || !t.artist || !t.title) return;
+  if (pendingLyrics.has(t)) return pendingLyrics.get(t);
+  if (!manual && (t.lines?.length || lyricError.has(t))) return;
+  const before = t.lines;
+  lyricError.delete(t);
+  const request = call("lyrics_lookup", {
     title: t.title,
-    artist: t.artist || "",
+    artist: t.artist,
     album: t.album || "",
     duration: Math.round(t.duration || 0),
-  });
-  const lines = lrc(raw);
-  if (!lines.length) throw Error("No synced lyrics found.");
-  t.lines = lines;
-  save();
+  })
+    .then((raw) => {
+      if (t.lines !== before) return;
+      const lines = lrc(raw);
+      if (!lines.length) throw Error("No synced lyrics found");
+      t.lines = lines;
+      if (player.current === t) save();
+    })
+    .catch(() =>
+      lyricError.set(t, "No synced lyrics found. Retry or load an LRC file."),
+    )
+    .finally(() => {
+      pendingLyrics.delete(t);
+      if (view === "Lyrics" && player.current === t) draw();
+    });
+  pendingLyrics.set(t, request);
   if (view === "Lyrics" && player.current === t) draw();
+  return request;
+}
+function showWords(time) {
+  const lines = player.current?.lines || [];
+  let lo = 0,
+    hi = lines.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].t <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  if (activeLine !== lo - 1) {
+    const old = $(".line.on");
+    if (old) {
+      old.classList.remove("on");
+      old.textContent = lines[activeLine]?.text || "";
+    }
+    activeLine = lo - 1;
+    wordIndex = -1;
+    wordNodes = [];
+    activeWords = [];
+    const node = $('[data-do="line:' + activeLine + '"]');
+    if (!node) return;
+    activeWords = wordTimes(lines, activeLine, player.current.duration);
+    wordNodes = activeWords.map((w) => {
+      const span = document.createElement("span");
+      span.textContent = w.text;
+      return span;
+    });
+    node.replaceChildren(...wordNodes);
+    node.classList.add("on");
+    node.scrollIntoView({
+      block: "center",
+      behavior:
+        s.pref.fast ||
+        !s.pref.motion ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+    });
+  }
+  let index = -1;
+  while (index + 1 < activeWords.length && activeWords[index + 1].t <= time)
+    index++;
+  if (index !== wordIndex) {
+    wordNodes.forEach(
+      (n, i) =>
+        (n.className = i < index ? "sung" : i === index ? "singing" : ""),
+    );
+    wordIndex = index;
+  }
+  if (index >= 0) {
+    const w = activeWords[index],
+      pct = Math.min(
+        100,
+        Math.max(0, (100 * (time - w.t)) / Math.max(0.01, w.end - w.t)),
+      );
+    wordNodes[index].style.setProperty("--fill", Math.round(pct) + "%");
+  }
+}
+function lyricClock() {
+  cancelAnimationFrame(karaokeFrame);
+  if (view !== "Lyrics" || document.hidden || !player.playing) return;
+  let last = -100;
+  function frame(now) {
+    if (view !== "Lyrics" || document.hidden || !player.playing) return;
+    if (now - last >= (s.pref.fast ? 80 : 32)) {
+      showWords(player.a?.lyricTime ?? player.time);
+      last = now;
+    }
+    karaokeFrame = requestAnimationFrame(frame);
+  }
+  karaokeFrame = requestAnimationFrame(frame);
 }
 function spectrum() {
   cancelAnimationFrame(visualFrame);
@@ -1402,6 +1496,9 @@ async function releasesCheck(manual) {
 }
 
 player.radio = extendRadio;
+player.onPrepare = (t) => {
+  if (s.pref.autoLyrics && isMusicId(t?.id)) fetchLyrics(t);
+};
 player.onTrack = (a) => {
   if (window.LumaAudio && sleepUntil) a.send?.("sleep", { until: sleepUntil });
   a.oncontrol = (key) => run(key);
@@ -1457,6 +1554,7 @@ function draw() {
     }, 350);
   }
   watch();
+  lyricClock();
   spectrum();
   waves();
   syncGlass();
@@ -1543,13 +1641,23 @@ function lyrics() {
         pill("lrc", Import, "Load LRC file") +
         "</div>" +
         (t.lines?.length
-          ? t.lines
+          ? '<small class="timing">' +
+            (t.lines.every((l) => l.words?.length)
+              ? "Word timestamps"
+              : "Estimated word timing") +
+            "</small>" +
+            t.lines
               .map(
                 (l, i) =>
                   `<button class="line" data-do="line:${i}">${esc(l.text)}</button>`,
               )
               .join("")
-          : "<p>Choose a timestamped LRC file for this track.</p>");
+          : pendingLyrics.has(t)
+            ? '<div class="lyric-loading" role="status">Finding lyrics…<i></i><i></i><i></i></div>'
+            : "<p>" +
+              (lyricError.get(t) ||
+                "Find synced lyrics or import an enhanced LRC file.") +
+              "</p>");
 }
 let checkpoint = 0;
 // Store playback positions independently so a timer never serializes the library.
@@ -1579,23 +1687,7 @@ function tick() {
     if (el.max !== String(d)) el.max = d;
     el.value = time;
   }
-  if (view === "Lyrics") {
-    const lines = player.current?.lines || [];
-    let lo = 0,
-      hi = lines.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (lines[mid].t <= time) lo = mid + 1;
-      else hi = mid;
-    }
-    if (activeLine !== lo - 1) {
-      $(".line.on")?.classList.remove("on");
-      activeLine = lo - 1;
-      const line = $('[data-do="line:' + activeLine + '"]');
-      line?.classList.add("on");
-      line?.scrollIntoView({ block: "center" });
-    }
-  }
+  if (view === "Lyrics") showWords(player.a?.lyricTime ?? time);
   if (player.playing && Date.now() - checkpoint > 10000) {
     checkpoint = Date.now();
     savePosition();
@@ -2026,7 +2118,7 @@ async function action(code) {
       player.apply();
       break;
     case "lookup":
-      return fetchLyrics();
+      return fetchLyrics(player.current, true);
     case "focus":
       document.body.classList.toggle("immersive");
       return;
@@ -2371,6 +2463,7 @@ async function action(code) {
       if (mini) await action("mini");
       return view === "Now Playing" ? back() : go("Now Playing");
     case "lyrics":
+      if (s.pref.autoLyrics && isMusicId(s.id)) fetchLyrics();
       return go("Lyrics");
     case "line":
       return player.seek(player.current.lines[i].t);
@@ -2738,6 +2831,7 @@ onresize = () => {
 onpagehide = saveNow;
 document.onvisibilitychange = () => {
   document.body.classList.toggle("hidden", document.hidden);
+  lyricClock();
   syncGlass();
   if (document.hidden) {
     spectrum();

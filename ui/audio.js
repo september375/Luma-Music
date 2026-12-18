@@ -303,6 +303,7 @@ export class Player {
     let a;
     try {
       const trackInfo = this.lookup(id);
+      this.onPrepare?.(trackInfo);
       const copy =
         remote &&
         trackInfo &&

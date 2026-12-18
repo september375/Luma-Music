@@ -20,7 +20,7 @@ with sync_playwright() as pw:
       if(cmd==='library')return JSON.stringify({pref:{radio:true,updates:false},queue:['yt_abcdefghij0'],
         online:[{title:"Night",artist:"Sun",kind:"Music",id:"yt_abcdefghij0",duration:80}]});
       if(cmd==='music_browse')return {items:[{title:"Day",artist:"Sun",kind:"Music",id:"yt_abcdefghij1",duration:80}]};
-      if(cmd==='lyrics_lookup')return '[00:00]Hello\\n[00:05]World';
+      if(cmd==='lyrics_lookup'){window.lookups=(window.lookups||0)+1;return '[00:00]<00:00>Hello <00:02>again<00:04>\\n[00:05]World';}
       throw Error(cmd);
     }};
     window.send=(event,time=0)=>LumaAudio.onmessage({data:JSON.stringify({request:calls.at(-1).request,event,time,duration:80})});
@@ -46,6 +46,13 @@ with sync_playwright() as pw:
     click("menu:yt_abcdefghij0")
     click("follow:yt_abcdefghij0")
     click("lyrics")
+    assert p.evaluate("window.lookups")==1
+    p.wait_for_selector(".line.on .singing")
+    assert p.locator(".singing").inner_text().strip()=="Hello"
+    p.evaluate("send('time',2.25)")
+    assert p.locator(".singing").inner_text()=="again"
+    p.evaluate("send('time',0.1)")
+    assert p.locator(".singing").inner_text().strip()=="Hello"
     click("lookup")
     p.wait_for_selector(".line.on")
     click("focus")

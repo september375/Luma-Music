@@ -16,7 +16,10 @@ export class AndroidAudio {
         return;
       }
       if (msg.request !== this.request || this.closed) return;
-      if (Number.isFinite(msg.time)) this.position = msg.time;
+      if (Number.isFinite(msg.time)) {
+        this.position = msg.time;
+        this.syncAt = performance.now();
+      }
       if (msg.duration > 0) this.duration = msg.duration;
       switch (msg.event) {
         case "playing":
@@ -80,11 +83,20 @@ export class AndroidAudio {
   set volume(volume) {
     this.send("volume", { volume });
   }
+  get lyricTime() {
+    return (
+      this.position +
+      (this.paused || !this.syncAt
+        ? 0
+        : Math.min(0.55, (performance.now() - this.syncAt) / 1000))
+    );
+  }
   get currentTime() {
     return this.position;
   }
   set currentTime(time) {
     this.position = time;
+    this.syncAt = performance.now();
     this.send("seek", { time });
   }
   pause() {
