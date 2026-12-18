@@ -12,3 +12,4 @@ await build({
   outdir: "dist",
   splitting: true,
 });
+

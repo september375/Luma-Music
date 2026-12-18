@@ -43,6 +43,7 @@ export class AndroidAudio {
           else this.onerror?.();
           break;
         case "next":
+        case "shake":
         case "prev":
           this.oncontrol?.(msg.event);
           break;

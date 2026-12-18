@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost blob:; img-src 'self' data: blob: https://*.ggpht.com https://*.ytimg.com https://*.googleusercontent.com; style-src 'self' 'unsafe-inline'; media-src 'self' blob: https://*.googlevideo.com; script-src 'self'; frame-src 'none'"
+      "csp": "default-src 'self'; connect-src 'self' https: ipc: http://ipc.localhost https://ipc.localhost blob:; img-src 'self' data: blob: https://*.ggpht.com https://*.ytimg.com https://*.googleusercontent.com; style-src 'self' 'unsafe-inline'; media-src 'self' blob: https://*.googlevideo.com; script-src 'self'; frame-src 'none'"
     }
   },
   "plugins": {"updater":{"pubkey":""}},

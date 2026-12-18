@@ -120,10 +120,15 @@ export class Player {
     const { queue, id, repeat, random } = this.s;
     if (automatic && repeat === 2) return id;
     let i = queue.indexOf(id);
-    if (random && queue.length > 1 && dir > 0)
+    if (random && queue.length > 1 && dir > 0) {
+      const other = queue.filter(
+        (x) => x !== id && this.lookup(x)?.artist !== this.lookup(id)?.artist,
+      );
+      if (other.length) return other[Math.floor(Math.random() * other.length)];
       return queue[
         (i + 1 + Math.floor(Math.random() * (queue.length - 1))) % queue.length
       ];
+    }
     if (automatic && i === queue.length - 1 && !repeat) return;
     return queue[(i + dir + queue.length) % queue.length];
   }
@@ -377,7 +382,8 @@ export class Player {
       s.id = id;
       s.time = time;
       if (!s.queue.includes(id)) s.queue.push(id);
-      s.recent = [id, ...s.recent.filter((x) => x !== id)].slice(0, 100);
+      if (!s.privateSession)
+        s.recent = [id, ...s.recent.filter((x) => x !== id)].slice(0, 100);
       const track = this.current;
       if (track && Number.isFinite(a.duration)) track.duration = a.duration;
       if (track && navigator.mediaSession && window.MediaMetadata)

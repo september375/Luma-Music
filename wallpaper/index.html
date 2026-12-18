@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8"><title>Luma Atmosphere</title>
+<style>
+body{margin:0;overflow:hidden;background:#0a0815;color:#fff;font:500 14px system-ui}
+body:before,body:after{content:"";position:absolute;width:100vw;height:110vh;inset:-20vh auto auto -30vw;background:radial-gradient(ellipse closest-side,#903756,transparent);transform:scale(var(--bass,1));transition:transform .18s}
+body:after{inset:auto -35vw -35vh auto;background:radial-gradient(ellipse closest-side,#4b3680,transparent);transform:scale(var(--high,1))}
+main{position:absolute;inset:0;z-index:1;display:grid;place-content:center;text-align:center}
+div{display:flex;align-items:center;height:25vh;gap:.48vw}i{width:.45vw;height:2vh;border-radius:9px;background:linear-gradient(#fba3a7,#cd91fd);transition:transform .11s}small{letter-spacing:.5em;opacity:.75}
+</style>
+<main><div></div><small>LUMA &nbsp; / &nbsp; ATMOSPHERE</small></main>
+<script>
+const bars=Array.from({length:48},()=>document.querySelector('div').appendChild(document.createElement('i')));
+let last=0;
+function pulse(samples){
+ const now=performance.now();if(now-last<48||document.hidden)return;last=now;
+ const power=i=>Math.min(1,Math.sqrt(Math.max(0,(samples[i]+samples[64+i])/2)));
+ bars.forEach((bar,i)=>bar.style.transform='scaleY('+(1+11*power(i))+')');
+ document.body.style.setProperty('--bass',1+power(3)*.5);
+ document.body.style.setProperty('--high',1+power(22)*.6);
+}
+if(window.wallpaperRegisterAudioListener)window.wallpaperRegisterAudioListener(pulse)
+</script>

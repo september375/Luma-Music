@@ -66,3 +66,4 @@ export function rank(tracks, query) {
   }
   return hits.sort((a, b) => b.score - a.score).map((x) => x.t);
 }
+

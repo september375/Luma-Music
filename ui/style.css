@@ -1672,3 +1672,13 @@ article .line.on{opacity:1;color:var(--ink);background:none}
 @keyframes breath{from{opacity:.3}to{opacity:1}}
 .fast .lyric-loading i{animation:none}
 @media(prefers-reduced-motion:reduce){.lyric-loading i{animation:none}}
+#wall{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:.45;z-index:-1;pointer-events:none}
+body.blackout{--bg:#000;--tint:0,0,0;--ink:white;--sub:#aaa;background:black;color-scheme:dark}
+.blackout #aura{display:none}
+body[data-theme=Glass] .panel{box-shadow:inset 0 1px rgb(255 255 255 / var(--reflection))}
+.shelf h2[draggable]{cursor:grab}
+@media(min-width:900px){body.railSide:not(.collapsed){--side:184px}}
+@media(prefers-reduced-motion:no-preference){.liveArt :is(.mix,[data-do^="list:"]) .art img{animation:coverDrift 9s ease-in-out infinite alternate}}
+@keyframes coverDrift{to{transform:scale(1.14) rotate(2deg)}}
+dialog .qr{display:block;width:min(270px,90%);margin:12px auto;background:white;padding:10px}
+dialog .qr svg{display:block;width:100%;height:auto}

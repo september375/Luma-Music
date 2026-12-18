@@ -145,6 +145,18 @@ const symbols = [
 ];
 const defaults = () => ({
   theme: "Glass",
+  oled: false,
+  reflect: 35,
+  font: "",
+  bg: "",
+  animate: false,
+  lockLyrics: false,
+  shake: false,
+  headphones: false,
+  reverseKeys: false,
+  material: false,
+  battery: false,
+  rail: false,
   auto: true,
   accent: "#ff7085",
   glass: 65,
@@ -195,9 +207,13 @@ function referencedIds() {
     ...Object.values(s.book).flatMap((bucket) => Object.keys(bucket)),
     ...s.likes,
     ...s.lists.flatMap((p) => p.ids),
+    ...Object.values(s.versions || {})
+      .flat()
+      .flatMap((p) => p.ids),
   ]);
 }
 function saveNow() {
+  if (!readonly) snapshots();
   clearTimeout(saveTimer);
   if (readonly) return;
   savePosition();
@@ -310,6 +326,7 @@ function theme() {
     b = document.body,
     r = b.style;
   b.dataset.theme = p.theme;
+  applyStyle(p);
   for (const k of ["fast", "compact", "collapsed"])
     b.classList.toggle(k, !!p[k]);
   b.classList.toggle("mini", mini);
@@ -389,6 +406,10 @@ function back() {
   go(v, a, false);
 }
 function art(t, large = false) {
+  if (t?.custom)
+    return (
+      '<span class="art"><img data-key="' + esc(t.custom) + ':144"></span>'
+    );
   if (!t) return '<img class="logo" src="logo.svg" alt="">';
   if (isMusicId(t.id) || ["Artist", "Playlist", "Release"].includes(t.kind)) {
     const src = artwork(large && !s.pref.fast ? t.cover || t.art : t.art);
@@ -548,7 +569,7 @@ const landscapes = moods.map(sleeve).join("");
 let homeRows = new Map(),
   homeTimer;
 function shelf(key, title, content) {
-  return `<section class="shelf" aria-label="${esc(title)}"><div class="shelf-head"><h2>${esc(title)}</h2>${btn("slide:" + key + ":-1", ChevronLeft, "Previous in " + title)}${btn("slide:" + key + ":1", ChevronRight, "Next in " + title)}</div><div class="rail" id="rail-${key}">${content}</div></section>`;
+  return `<section class="shelf" data-key-order="${key}" aria-label="${esc(title)}"><div class="shelf-head"><h2>${esc(title)}</h2>${btn("slide:" + key + ":-1", ChevronLeft, "Previous in " + title)}${btn("slide:" + key + ":1", ChevronRight, "Next in " + title)}</div><div class="rail" id="rail-${key}">${content}</div></section>`;
 }
 function songShelf(key, title, tracks) {
   const items = tracks.filter((t) => t && !isLegacy(t.id)).slice(0, 14);
@@ -574,6 +595,7 @@ function home() {
   const start = Math.max(0, s.queue.indexOf(s.id) + 1);
   const playlists = s.lists.slice(0, 12).map((t) => card(t, "list:" + t.id));
   return `<div class="home-view"><div class="hero greeting"><h1>${greeting}</h1><div>${btn("import", Plus, "Import music", "Import", "pill")}${btn("nav:1", Compass, "Discover", "Discover", "pill")}</div></div>
+ ${(s.pins || []).length ? '<div class="actions">' + s.pins.map((v, i) => pill("xPinOpen:" + i, v.kind == "artist" ? Mic2 : Disc3, v.name)).join("") + "</div>" : ""}
  ${songShelf("recent", "Recently played", recent)}
  ${shelf("moods", "Mixes by mood", landscapes)}
  ${songShelf("liked", "Your favorites", loved)}
@@ -721,7 +743,7 @@ function localPage() {
         "Return to Playlists.",
         pill("nav:6", ListMusic, "Playlists"),
       );
-    head = `<div class="mix">${art(p, true)}<div><p>${esc(p.description)}</p><div class="actions">${pill("edit", Pencil, "Edit") + pill("append", Plus, "Add songs") + btn("export", Download, "Export M3U8") + btn("delete", Trash2, "Delete playlist")}</div></div></div><input id="filter" placeholder="Search this playlist" value="${esc(filter)}">`;
+    head = `<div class="mix">${art(p, true)}<div><p>${esc(p.description)}</p><div class="actions">${pill("xTools", SlidersHorizontal, "Manage") + pill("edit", Pencil, "Edit") + pill("append", Plus, "Add songs") + btn("export", Download, "Export M3U8") + btn("delete", Trash2, "Delete playlist")}</div></div></div><input id="filter" placeholder="Search this playlist" value="${esc(filter)}">`;
   }
   if (
     !s.tracks.length &&
@@ -1172,12 +1194,13 @@ function sampling() {
     delta <= Math.min(6, (now - lastWall) / 1000 + 0.45)
   ) {
     const threshold = Math.min(30, (player.current?.duration || 60) / 2);
-    record(
-      s.book,
-      s.id,
-      delta,
-      played < threshold && played + delta >= threshold,
-    );
+    if (!privateSession)
+      record(
+        s.book,
+        s.id,
+        delta,
+        played < threshold && played + delta >= threshold,
+      );
     played += delta;
     if (now - lastFlush > 60000) {
       lastFlush = now;
@@ -1462,7 +1485,7 @@ function spectrum() {
 }
 function presence() {
   if (!native || /Android/i.test(navigator.userAgent)) return;
-  const client = s.pref.discord ? s.pref.client : "";
+  const client = !privateSession && s.pref.discord ? s.pref.client : "";
   const state = client && player.playing ? client + s.id : "";
   if (state === discordState) return;
   discordState = state;
@@ -1501,7 +1524,12 @@ player.onPrepare = (t) => {
 };
 player.onTrack = (a) => {
   if (window.LumaAudio && sleepUntil) a.send?.("sleep", { until: sleepUntil });
-  a.oncontrol = (key) => run(key);
+  a.oncontrol = (key) => {
+    if (key === "shake") {
+      s.random = true;
+      run("next");
+    } else run(key);
+  };
 };
 function draw() {
   clearTimeout(homeTimer);
@@ -1540,6 +1568,7 @@ function draw() {
                 ? studio()
                 : localPage());
   if (view === "Home") {
+    arrangeHome();
     const box = $("#home-picks");
     homeTimer = setTimeout(() => {
       if (!box?.isConnected) return;
@@ -1671,6 +1700,7 @@ function savePosition() {
   } catch {}
 }
 function tick() {
+  mobileLine();
   sampling();
   const d =
     player.current?.duration ||
@@ -1697,7 +1727,7 @@ function settings() {
   const p = s.pref;
   const field = (k, l, type = "checkbox", a = 0, b = 100) =>
     `<label>${l}<input data-pref="${k}" type="${type}" ${type === "checkbox" ? (p[k] ? "checked" : "") : `min="${a}" max="${b}" value="${esc(k.startsWith("eq") ? p.eq[k[2]] : p[k])}"`}></label>`;
-  return `<section class="panel"><h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
+  return `<section class="panel">${plusSettings(field)}<h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
 ${field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
@@ -1854,6 +1884,7 @@ function menu(id) {
   const t = byId(id);
   popup(
     label(t) +
+      pill("xEdit:" + id, Pencil, "Artwork, metadata and pins") +
       (t.artist
         ? pill(
             "follow:" + id,
@@ -2089,6 +2120,7 @@ async function action(code) {
     search.value = [old?.title, old?.artist].filter(Boolean).join(" ");
     return go("Search");
   }
+  if (k.startsWith("x")) return extended(k, a, p);
   switch (k) {
     case "studio":
       return go("Listening room");
@@ -2896,6 +2928,7 @@ async function startApp() {
     )
       Object.assign(pref, defaults());
     Object.assign(s, v, { pref });
+    previous = structuredCloneSafe(s.lists);
     if (!Array.isArray(s.follows)) s.follows = [];
     if (!s.book || typeof s.book !== "object" || Array.isArray(s.book))
       s.book = {};
@@ -2973,7 +3006,7 @@ document.addEventListener(
   { passive: false },
 );
 if (native) listen("luma-control", (e) => run(e.payload)).catch(() => {});
-startApp();
+
 if (native && /Android/i.test(navigator.userAgent))
   onBackButtonPress(async () => {
     if (dialog.open || historyStack.length || view !== "Home") back();
@@ -2983,3 +3016,700 @@ if (native && /Android/i.test(navigator.userAgent))
       await exit(0);
     }
   }).catch(() => toast("Use the on-screen back button."));
+
+import { download } from "./platform.js";
+import qr from "qrcode-generator";
+let previous = [],
+  privateSession = false,
+  background = "",
+  bgToken = 0,
+  lastMobile = "",
+  mobilePrefs = "",
+  dragged;
+const structuredCloneSafe = (v) => JSON.parse(JSON.stringify(v));
+function snapshots() {
+  const versions = (s.versions ??= {});
+  for (const old of previous) {
+    const now = s.lists.find((x) => x.id === old.id);
+    if (!now || JSON.stringify(old) !== JSON.stringify(now))
+      versions[old.id] = [old, ...(versions[old.id] || [])].slice(0, 5);
+  }
+  previous = structuredCloneSafe(s.lists);
+}
+function arrangeHome() {
+  const host = $(".home-view"),
+    parts = [...host.querySelectorAll(":scope > .shelf")];
+  const order = s.order || [];
+  const rank = (n) => {
+    const i = order.indexOf(n.dataset.keyOrder);
+    return i < 0 ? 100 : i;
+  };
+  for (const n of parts.sort((a, b) => rank(a) - rank(b))) {
+    host.insertBefore(n, $("#home-picks"));
+    const head = n.querySelector("h2");
+    head.draggable = true;
+    head.ondragstart = (ev) => {
+      dragged = n;
+      ev.dataTransfer.setData("text/plain", n.dataset.keyOrder);
+    };
+    head.ondragend = () => (dragged = null);
+    n.ondragover = (e) => {
+      if (dragged) e.preventDefault();
+    };
+    n.ondrop = (e) => {
+      if (!dragged || dragged === n) return;
+      e.preventDefault();
+      host.insertBefore(dragged, n);
+      s.order = [...host.querySelectorAll(":scope > .shelf")].map(
+        (v) => v.dataset.keyOrder,
+      );
+      save();
+    };
+  }
+}
+function applyStyle(pref) {
+  const b = document.body;
+  b.classList.toggle("blackout", pref.oled);
+  b.classList.toggle("liveArt", pref.animate && !pref.fast && !pref.battery);
+  b.classList.toggle("railSide", pref.rail);
+  b.style.setProperty("--reflection", String(pref.reflect / 350));
+  b.style.fontFamily = pref.font;
+  const next = pref.fast || pref.battery || pref.oled ? "" : pref.bg;
+  if (next !== background) {
+    background = next;
+    const ticket = ++bgToken;
+    const old = $("#wall");
+    if (old) {
+      URL.revokeObjectURL(old.src);
+      old.remove();
+    }
+    if (next)
+      media(next)
+        .then((blob) => {
+          if (!blob || ticket !== bgToken) return;
+          const v = document.createElement(
+            next.startsWith("video") ? "video" : "img",
+          );
+          v.id = "wall";
+          v.muted = true;
+          v.autoplay = true;
+          v.loop = true;
+          v.playsInline = true;
+          v.src = URL.createObjectURL(blob);
+          b.prepend(v);
+        })
+        .catch(toast);
+  }
+  if (window.LumaAudio) {
+    const { shake, headphones, reverseKeys, battery, material, lockLyrics } =
+      pref;
+    const data = JSON.stringify({
+      request: "0",
+      op: "options",
+      shake,
+      headphones,
+      reverseKeys,
+      battery,
+      material,
+      lockLyrics,
+    });
+    if (
+      data !== mobilePrefs &&
+      (mobilePrefs ||
+        shake ||
+        headphones ||
+        reverseKeys ||
+        battery ||
+        material ||
+        lockLyrics)
+    ) {
+      mobilePrefs = data;
+      window.LumaAudio.postMessage(data);
+    }
+  }
+}
+function mobileLine() {
+  if (!s.pref.lockLyrics || !window.LumaAudio) return;
+  const lines = player.current?.lines || [];
+  let i = 0;
+  while (i < lines.length && lines[i].t <= player.time) i++;
+  const line = lines[i - 1]?.text || "";
+  if (lastMobile !== line) {
+    lastMobile = line;
+    window.LumaAudio.postMessage(
+      JSON.stringify({ request: "0", op: "line", line }),
+    );
+  }
+}
+const tool = (a, l) => pill("x" + a, null, l);
+function plusSettings(field) {
+  return (
+    '<h2>Luma Studio</h2><div class="actions">' +
+    tool("Party", "Listening party") +
+    tool("Friends", "Listening profiles") +
+    tool(
+      "Private",
+      privateSession ? "End private session" : "Private session",
+    ) +
+    tool("Recover", "Playlist history") +
+    tool("Backup", "Export .luma") +
+    tool("Restore", "Import .luma") +
+    '</div><h2>Personalize</h2><div class="actions">' +
+    tool("Background", "Image or video") +
+    tool("ClearBG", "Clear background") +
+    tool("Font", "System font") +
+    tool("Theme", "Export theme") +
+    tool("ImportTheme", "Load theme") +
+    tool("Order", "Reset home order") +
+    "</div><p>Drag a shelf heading on Home to move it above another shelf.</p>" +
+    field("oled", "OLED black") +
+    field("rail", "Narrow sidebar") +
+    field("reflect", "Glass reflections", "range") +
+    field("animate", "Animate playlist covers") +
+    (window.LumaAudio
+      ? "<h2>Android playback</h2>" +
+        field("lockLyrics", "Show lyric lines on lock screen") +
+        field("material", "Use system accent") +
+        field("shake", "Shake to shuffle") +
+        field("headphones", "Resume on headphone connection") +
+        field("reverseKeys", "Swap headset next and previous") +
+        field("battery", "Battery saver") +
+        tool("Bed", "Bedtime · 30 min")
+      : "")
+  );
+}
+function themeData(pref) {
+  const {
+    theme,
+    accent,
+    scale,
+    glass,
+    blur,
+    motion,
+    reflect,
+    font,
+    oled,
+    animate,
+    rail,
+  } = pref;
+  if (
+    !["Glass", "Studio", "Dark", "Light"].includes(theme) ||
+    !/^#[a-f0-9]{6}$/i.test(accent) ||
+    typeof font !== "string" ||
+    font.length > 90 ||
+    ![oled, animate, rail].every((v) => typeof v === "boolean") ||
+    ![
+      [scale, 85, 120],
+      [glass, 20, 95],
+      [blur, 0, 46],
+      [motion, 0, 180],
+      [reflect, 0, 100],
+    ].every(([x, a, b]) => Number.isFinite(x) && x >= a && x <= b)
+  )
+    throw Error("Invalid theme");
+  return {
+    theme,
+    accent,
+    scale,
+    glass,
+    blur,
+    motion,
+    reflect,
+    font,
+    oled,
+    animate,
+    rail,
+    auto: false,
+  };
+}
+const cleanSong = (t) => ({
+  id: t.id,
+  title: String(t.title || "Untitled").slice(0, 160),
+  artist: String(t.artist || "").slice(0, 100),
+  kind: "Music",
+});
+const onlineSongs = (tracks) =>
+  tracks.filter((t) => /^yt_[\w-]{11}$/.test(t?.id)).map(cleanSong);
+let restoreData;
+async function extended(k, a, p) {
+  const t = byId(a),
+    pref = s.pref;
+  switch (k) {
+    case "xPrivate":
+      privateSession = !privateSession;
+      Object.defineProperty(s, "privateSession", {
+        value: privateSession,
+        configurable: true,
+        enumerable: false,
+      });
+      if (privateSession) leaveParty();
+      presence();
+      break;
+    case "xBed":
+      sleepUntil = Date.now() + 1800000;
+      pref.battery = true;
+      player.a?.send?.("sleep", { until: sleepUntil });
+      toast("Playback stops in 30 minutes");
+      break;
+    case "xOrder":
+      s.order = [];
+      break;
+    case "xFont":
+      return popup(
+        '<h2>Installed font family</h2><input id="family" maxlength="90" placeholder="Segoe UI" value="' +
+          esc(pref.font) +
+          '">' +
+          tool("SetFont", "Apply"),
+      );
+    case "xSetFont":
+      pref.font = $("#family").value.trim();
+      break;
+    case "xBackground":
+      await pick(
+        ["jpg", "jpeg", "webp", "png", "mp4", "webm"],
+        false,
+        async (file) => {
+          if (file.size > 32 * 1024 * 1024) throw Error("Maximum 32 MiB");
+          const key =
+            (/\.(webm|mp4)$/i.test(file.name) ? "video" : "image") +
+            crypto.randomUUID();
+          await media(key, file);
+          if (pref.bg) await media(pref.bg, null);
+          pref.bg = key;
+        },
+      );
+      break;
+    case "xClearBG":
+      if (pref.bg) await media(pref.bg, null);
+      pref.bg = "";
+      break;
+    case "xTheme":
+      return download("Luma.theme.json", themeData(pref));
+    case "xImportTheme":
+      await pick(["json"], false, async (f) =>
+        Object.assign(pref, themeData(JSON.parse(await f.text()))),
+      );
+      break;
+    case "xEdit":
+      return popup(
+        "<h2>" +
+          esc(t.title) +
+          "</h2>" +
+          tool("Art:" + a, "Custom artwork") +
+          (t.artist ? tool("Artist:" + a, "Pin / unpin artist") : "") +
+          (t.album ? tool("Album:" + a, "Pin / unpin album") : "") +
+          (isMusicId(a)
+            ? ""
+            : ["title", "artist", "album"]
+                .map(
+                  (v) =>
+                    "<label>" +
+                    v +
+                    '<input maxlength="160" id="edit-' +
+                    v +
+                    '" value="' +
+                    esc(t[v]) +
+                    '"></label>',
+                )
+                .join("") + tool("Tags:" + a, "Save library metadata")),
+      );
+    case "xTags":
+      for (const v of ["title", "artist", "album"])
+        t[v] = $("#edit-" + v).value.trim() || t[v];
+      break;
+    case "xArt":
+      await pick(["png", "jpg", "jpeg", "webp"], false, async (file) => {
+        const key = crypto.randomUUID();
+        t.color = await cover(file, key);
+        if (t.custom) await removeData(t.custom);
+        t.custom = key;
+      });
+      break;
+    case "xArtist":
+    case "xAlbum": {
+      const kind = k.slice(1).toLowerCase(),
+        name = t[kind];
+      s.pins ??= [];
+      const i = s.pins.findIndex((v) => v.kind === kind && v.name === name);
+      if (i < 0) s.pins.push({ kind, name });
+      else s.pins.splice(i, 1);
+      break;
+    }
+    case "xPinOpen": {
+      const v = s.pins[+a];
+      return go(v.kind, v.name);
+    }
+    case "xTools":
+      return popup(
+        "<h2>" +
+          esc(p.name) +
+          "</h2>" +
+          tool("Bulk", "Select songs") +
+          tool("Title", "Sort by title") +
+          tool("ByArtist", "Sort by artist") +
+          tool("Recover", "Recover a version") +
+          tool("Share", "Share link and QR"),
+      );
+    case "xTitle":
+    case "xByArtist": {
+      const key = k == "xTitle" ? "title" : "artist";
+      p.ids.sort((x, y) =>
+        String(byId(x)?.[key]).localeCompare(String(byId(y)?.[key])),
+      );
+      break;
+    }
+    case "xBulk":
+      return popup(
+        "<h2>Select songs</h2>" +
+          tool("Remove", "Remove selected") +
+          tool("Queue", "Queue selected") +
+          ids(p.ids)
+            .map(
+              (v) =>
+                "<label>" +
+                esc(v.title) +
+                '<input type="checkbox" name="bulk" value="' +
+                esc(v.id) +
+                '"></label>',
+            )
+            .join(""),
+      );
+    case "xRemove":
+    case "xQueue": {
+      const sel = all('[name="bulk"]:checked').map((v) => v.value);
+      if (k == "xQueue") s.queue = [...new Set([...s.queue, ...sel])];
+      else p.ids = p.ids.filter((v) => !sel.includes(v));
+      break;
+    }
+    case "xRecover":
+      return popup(
+        "<h2>Playlist history</h2><p>Restore as a copy. Covers and removed audio files are excluded.</p>" +
+          (Object.values(s.versions || {})
+            .flat()
+            .map((v, i) =>
+              tool("Version:" + i, v.name + " · " + v.ids.length + " tracks"),
+            )
+            .join("") || "No previous versions"),
+      );
+    case "xVersion": {
+      const old = Object.values(s.versions).flat()[+a];
+      s.lists.unshift({
+        id: crypto.randomUUID(),
+        name: old.name + " · restored",
+        ids: old.ids.filter(byId),
+      });
+      save();
+      return go("Playlists");
+    }
+    case "xBackup":
+      saveNow();
+      return download("Library.luma", {
+        format: "Luma1",
+        lists: s.lists,
+        tracks: s.tracks,
+        online: s.online,
+        likes: s.likes,
+        follows: s.follows,
+        queue: s.queue,
+        book: s.book,
+        recent: s.recent,
+        theme: themeData(pref),
+        versions: s.versions,
+      });
+    case "xRestore":
+      return pick(["luma"], false, async (file) => {
+        const data = JSON.parse(await file.text());
+        if (
+          data.format !== "Luma1" ||
+          !Array.isArray(data.lists) ||
+          !data.lists.every(
+            (l) => Array.isArray(l.ids) && typeof l.name === "string",
+          ) ||
+          !Array.isArray(data.online) ||
+          !Array.isArray(data.likes) ||
+          !Array.isArray(data.follows)
+        )
+          throw Error("Invalid library");
+        themeData(data.theme);
+        restoreData = data;
+        popup(
+          "<h2>Merge " +
+            data.lists.length +
+            " playlists?</h2><p>Adds copies, likes, follows and online titles. Applies the saved theme. Local audio must already exist on this device. Listening history and queue stay unchanged.</p>" +
+            tool("Merge", "Merge"),
+        );
+      });
+    case "xMerge": {
+      const data = restoreData;
+      restoreData = null;
+      for (const v of onlineSongs(data.online))
+        if (!local.has(v.id)) local.set(v.id, v);
+      for (const v of data.lists)
+        s.lists.push({
+          id: crypto.randomUUID(),
+          name: v.name.slice(0, 150),
+          ids: v.ids.filter(byId),
+        });
+      s.likes = [...new Set([...s.likes, ...data.likes.filter(byId)])];
+      s.follows = [
+        ...new Set([
+          ...s.follows,
+          ...data.follows.filter((v) => typeof v === "string"),
+        ]),
+      ];
+      Object.assign(pref, themeData(data.theme));
+      break;
+    }
+    default:
+      return social(k, p);
+  }
+  snapshots();
+  save();
+  theme();
+  draw();
+}
+let party = null;
+function leaveParty() {
+  if (party) clearInterval(party.timer);
+  party = null;
+}
+const artists = () =>
+  [
+    ...new Set(
+      ids(s.likes)
+        .map((v) => v.artist)
+        .filter(Boolean),
+    ),
+  ].slice(0, 12);
+async function syncParty(room, add) {
+  if (room.busy || privateSession || party !== room) return;
+  room.busy = true;
+  try {
+    const track = onlineSongs([player.current])[0];
+    const response = await fetch(room.url + "/room", {
+      method: "POST",
+      credentials: "omit",
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: room.id,
+        host: room.host,
+        member: room.member,
+        name: room.name,
+        artists: artists(),
+        tracks: room.id ? undefined : room.tracks,
+        add,
+        state: room.host
+          ? room.live
+            ? { track, playing: player.playing, time: player.time }
+            : { track: null }
+          : undefined,
+      }),
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!response.ok) throw Error("Invitation expired or unavailable");
+    const data = await response.json();
+    if (room !== party) return;
+    if (!/^[a-f0-9]{48}$/.test(data.id)) throw Error("Invalid room");
+    if (!room.id) room.host = data.host;
+    room.id = data.id;
+    room.members = data.members;
+    room.tracks = onlineSongs(data.tracks.slice(0, 100));
+    for (const t of room.tracks) if (!byId(t.id)) local.set(t.id, t);
+    if (!room.live) return;
+    s.queue = room.tracks.map((t) => t.id);
+    if (!room.host && data.state && !player.pending) {
+      const st = data.state,
+        t = onlineSongs([st.track])[0];
+      if (!t) return;
+      if (!byId(t.id)) local.set(t.id, t);
+      const pos = +st.time + (st.playing ? (data.now - st.at) / 1000 : 0);
+      if (!Number.isFinite(pos) || pos < 0 || pos > 86400) return;
+      if (!st.playing) player.pause();
+      else if (player.current?.id !== t.id) await player.play(t.id, pos);
+      else {
+        if (Math.abs(player.time - pos) > 2) player.seek(pos);
+        if (!player.playing) await player.toggle(true);
+      }
+    }
+  } finally {
+    room.busy = false;
+  }
+}
+function showParty() {
+  if (!party) return;
+  const link = party.url + "/#" + party.id,
+    code = qr(0, "M");
+  code.addData(link);
+  code.make();
+  const mine = artists();
+  popup(
+    '<h2>Listening party</h2><p>Anyone with this link can join and add songs for 24 hours.</p><div class="qr">' +
+      code.createSvgTag({ scalable: true }) +
+      '</div><input readonly value="' +
+      esc(link) +
+      '"><p>' +
+      party.tracks.length +
+      " songs · " +
+      party.members
+        .map((v) => {
+          const total = new Set([...mine, ...v.artists]).size;
+          return (
+            esc(v.name) +
+            " " +
+            (total
+              ? Math.round(
+                  (100 * mine.filter((a) => v.artists.includes(a)).length) /
+                    total,
+                ) + "%"
+              : "—")
+          );
+        })
+        .join(", ") +
+      "</p>" +
+      tool(
+        "Live",
+        party.live ? "Stop syncing" : "Sync playback and replace queue",
+      ) +
+      tool("AddLive", "Add current song") +
+      tool("Keep", "Save playlist") +
+      tool("Party", "Refresh members") +
+      tool("Leave", "Leave"),
+  );
+}
+async function social(k, p) {
+  if (privateSession) return toast("End private listening to share");
+  if (k === "xFriends")
+    return popup(
+      '<h2>Listening profiles</h2><p>Publish a snapshot of your nickname, liked artists and current YouTube song for 24 hours. Anyone with its link can read it. Use a trusted relay.</p><input id="profileUrl" placeholder="HTTPS relay or profile link"><input id="profileName" maxlength="40" placeholder="Nickname">' +
+        tool("Publish", "Publish profile") +
+        tool("ViewProfile", "Open profile") +
+        (s.friends || []).map((v, i) => tool("Friend" + i, v.name)).join(""),
+    );
+  if (k === "xPublish" || k === "xViewProfile" || k.startsWith("xFriend")) {
+    const known = k.startsWith("xFriend") ? s.friends[+k.slice(7)] : null;
+    const url = new URL(known?.link || $("#profileUrl").value.trim());
+    if (url.protocol !== "https:" && url.origin !== "http://127.0.0.1:8147")
+      throw Error("Use an HTTPS relay");
+    const publish = k === "xPublish",
+      id = url.hash.slice(1);
+    if (!publish && !/^[a-f0-9]{48}$/.test(id)) throw Error("Invalid link");
+    const res = await fetch(url.origin + "/profile", {
+      method: "POST",
+      redirect: "error",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        publish
+          ? {
+              name: $("#profileName").value || "Guest",
+              artists: artists(),
+              track: onlineSongs([player.current])[0],
+            }
+          : { id },
+      ),
+    });
+    if (!res.ok) throw Error("Profile unavailable");
+    const data = await res.json();
+    if (privateSession) return;
+    if (!/^[a-f0-9]{48}$/.test(data.id) || !Array.isArray(data.artists))
+      throw Error("Invalid profile");
+    const link = url.origin + "/#" + data.id;
+    const mine = artists(),
+      common = mine.filter((v) => data.artists.includes(v)),
+      total = new Set([...mine, ...data.artists]).size;
+    if (!publish) {
+      s.friends = [
+        { name: String(data.name), link },
+        ...(s.friends || []).filter((v) => v.link !== link),
+      ].slice(0, 32);
+      save();
+    }
+    return popup(
+      "<h2>" +
+        esc(data.name) +
+        "</h2><p>" +
+        esc(data.track?.title || "No recent song") +
+        " · " +
+        esc(data.artists.join(", ")) +
+        "</p><p>" +
+        (total
+          ? Math.round((common.length * 100) / total) + "% shared taste"
+          : "No comparison yet") +
+        '</p><input readonly value="' +
+        esc(link) +
+        '">' +
+        tool("Friends", "Profiles"),
+    );
+  }
+  if (k === "xLeave") {
+    leaveParty();
+    return;
+  }
+  if (k === "xKeep") {
+    s.lists.unshift({
+      name: "Party mix",
+      id: crypto.randomUUID(),
+      ids: party.tracks.map((t) => t.id),
+    });
+    save();
+    return go("Playlists");
+  }
+  if (k === "xLive") {
+    party.live = !party.live;
+    await syncParty(party);
+    return showParty();
+  }
+  if (k === "xAddLive") {
+    const t = onlineSongs([player.current])[0];
+    if (!t) return toast("Play a YouTube song first");
+    if (party.busy) return toast("Syncing, try again");
+    await syncParty(party, t);
+    return showParty();
+  }
+  if (party) return showParty();
+  if (k === "xParty" || k === "xShare")
+    return popup(
+      "<h2>Listening party</h2><p>Use your own HTTPS relay or paste an invitation. Joining shares your nickname and up to 12 liked artists. Hosting shares the first 100 YouTube tracks from " +
+        (k === "xShare" ? "this playlist" : "your queue") +
+        ' and, during sync, your playing title and position.</p><input id="relay" placeholder="https://your-relay.example"><input id="nick" maxlength="40" placeholder="Nickname">' +
+        tool(k === "xShare" ? "HostList" : "Host", "Host or join"),
+    );
+  if (k !== "xHostList" && k !== "xHost") return;
+  const url = new URL($("#relay").value.trim()),
+    id = url.hash.slice(1);
+  if (
+    (url.protocol !== "https:" && url.origin !== "http://127.0.0.1:8147") ||
+    url.username ||
+    url.password ||
+    (id && !/^[a-f0-9]{48}$/.test(id))
+  )
+    throw Error("Check relay address");
+  const room = (party = {
+    id,
+    url: url.origin,
+    member: crypto.randomUUID(),
+    name: $("#nick").value.trim() || "Guest",
+    tracks: onlineSongs(ids(k === "xHostList" ? p.ids : s.queue)).slice(0, 100),
+    members: [],
+  });
+  try {
+    await syncParty(room);
+    if (party !== room) return;
+    room.timer = setInterval(
+      () =>
+        syncParty(room).catch((e) => {
+          if (party === room) {
+            leaveParty();
+            toast(e);
+          }
+        }),
+      2500,
+    );
+    showParty();
+  } catch (e) {
+    leaveParty();
+    throw e;
+  }
+}
+startApp();
