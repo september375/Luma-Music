@@ -6,7 +6,7 @@
   "permissions": [
     "core:default",
     "core:window:allow-set-min-size",
-    "core:window:allow-set-size",
+    "core:window:allow-set-size","core:window:allow-set-fullscreen","core:window:allow-set-always-on-top",
     "core:app:allow-exit",
     "dialog:allow-open",
     "dialog:allow-save",

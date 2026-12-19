@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     p.wait_for_timeout(100)
     click("nav:10")
     click("preset:Voice")
-    assert p.input_value("[data-pref=eq2]")=="3"
+    assert p.input_value("[data-pref=eq4]")=="3"
     click("studio")
     click("smart:Following")
     assert p.locator(".row").count()==2
