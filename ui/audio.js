@@ -45,14 +45,16 @@ export class Player {
     const ctx = (this.ctx = new AudioContext());
     this.out = ctx.createGain();
     let prev = this.out;
-    this.filters = [90, 350, 1000, 4000, 12000].map((hz, i) => {
-      const f = ctx.createBiquadFilter();
-      f.type = i === 0 ? "lowshelf" : i === 4 ? "highshelf" : "peaking";
-      f.frequency.value = hz;
-      prev.connect(f);
-      prev = f;
-      return f;
-    });
+    this.filters = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map(
+      (hz, i) => {
+        const f = ctx.createBiquadFilter();
+        f.type = i === 0 ? "lowshelf" : i === 9 ? "highshelf" : "peaking";
+        f.frequency.value = hz;
+        prev.connect(f);
+        prev = f;
+        return f;
+      },
+    );
     prev.connect(ctx.destination);
     this.apply();
   }

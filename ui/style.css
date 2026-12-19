@@ -1682,3 +1682,17 @@ body[data-theme=Glass] .panel{box-shadow:inset 0 1px rgb(255 255 255 / var(--ref
 @keyframes coverDrift{to{transform:scale(1.14) rotate(2deg)}}
 dialog .qr{display:block;width:min(270px,90%);margin:12px auto;background:white;padding:10px}
 dialog .qr svg{display:block;width:100%;height:auto}
+body article .line{font-size:clamp(15px,var(--lyrics-size),6vw);font-family:var(--lyrics-font);text-align:var(--lyrics-align)}
+body.immersive article .line{font-size:clamp(18px,calc(var(--lyrics-size)*1.25),7vw)}
+.harmony22,.translation22{padding:0 12px 12px;text-align:var(--lyrics-align);font-family:var(--lyrics-font);color:var(--sub)}
+.harmony22{font-style:italic;color:var(--accent)}
+.line.on span:hover{text-decoration:underline;text-underline-offset:.2em}
+.cinema22 .now>.art{border-radius:8%;box-shadow:0 20px 54px #05031265}
+.cinema22.immersive .now{min-height:88dvh;align-items:center}
+.cinema22 .lyric-tools{position:sticky;top:0;z-index:3;background:rgb(var(--tint),.92);border:1px solid var(--line);border-radius:24px;padding:8px}
+@keyframes luma-pan{from{transform:scale(1.1) translateX(-3%)}to{transform:scale(1.18) translateX(4%)}}
+@keyframes luma-in{from{opacity:.5;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+body:not(.fast) article>:is(.now,.panel,.home-view,.grid){animation:luma-in var(--speed) ease-out}
+.cinema22.motion22 #aura{animation:luma-pan 16s ease-in-out infinite alternate;opacity:.68}
+}

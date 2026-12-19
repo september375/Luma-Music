@@ -92,6 +92,7 @@ export const server = createServer(async (req, res) => {
     }
     if (d.member && room.members.size < 32) {
       room.members.set(String(d.member).slice(0, 40), {
+        member: String(d.member).slice(0, 40),
         name: String(d.name).slice(0, 40),
         artists: d.artists.slice(0, 12).map((v) => String(v).slice(0, 80)),
         at: now(),

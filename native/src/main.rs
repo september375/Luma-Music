@@ -10,10 +10,11 @@ mod innertube;
 mod lyrics;
 mod plus;
 mod room;
+mod studio;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::{
-    fs::{self, File},
+    fs,
     path::{Path, PathBuf},
     rc::Rc,
     sync::mpsc::{self, Sender},
@@ -59,7 +60,8 @@ enum Event {
     Seek(f32),
     Volume(f32),
     Results(u64, String, Result<Tracks, String>),
-    Ready(u64, Result<File, String>),
+    Ready(u64, Result<audio::Prepared, String>),
+    Warm(u64, audio::Prepared),
     Lines(u64, Vec<lyrics::Line>),
     Art(u64, Vec<u8>),
     Library(Tracks),
@@ -88,6 +90,10 @@ struct State {
     shuffle: bool,
     timer: Option<Instant>,
     last_line: Option<usize>,
+    warming: bool,
+    warm: Option<audio::Prepared>,
+    joined: Option<(f32, f32)>,
+    fading: Option<(rodio::Sink, f32)>,
     pending: bool,
     room: Value,
     last_tick: Instant,
@@ -99,6 +105,7 @@ struct State {
 impl State {
     fn display(&mut self, p: &Player, page: &str, tracks: Tracks) {
         self.items = tracks;
+        p.set_flip(!p.get_flip());
         p.set_page(page.into());
         p.set_tracks(ModelRc::new(VecModel::from(
             self.items
@@ -154,6 +161,9 @@ impl State {
         }));
     }
     fn play(&mut self, p: &Player, i: usize) {
+        self.begin(p, i, false)
+    }
+    fn begin(&mut self, p: &Player, i: usize, continuing: bool) {
         let Some(track) = self.queue.get(i).cloned() else {
             return;
         };
@@ -165,8 +175,14 @@ impl State {
         self.credit = 0.;
         self.last_tick = Instant::now();
         self.search += 1;
-        self.audio = None;
-        self.pending = true;
+        if !continuing {
+            self.audio = None;
+            self.fading = None;
+        }
+        self.warm = None;
+        self.warming = false;
+        self.joined = None;
+        self.pending = !continuing;
         self.serial += 1;
         let id = self.serial;
         for job in self.jobs.drain(..) {
@@ -182,9 +198,10 @@ impl State {
         p.set_timing("".into());
         p.set_song(text(&track, "title").into());
         p.set_artist(text(&track, "artist").into());
+        p.set_has_art(false);
         p.set_art(Default::default());
-        p.set_status("Preparing audio…".into());
-        p.set_playing(false);
+        p.set_status(if continuing { "" } else { "Preparing audio…" }.into());
+        p.set_playing(continuing);
         self.total = track["duration"].as_f64().unwrap_or(0.) as f32;
         p.set_progress(0.);
         p.set_timecode(clock(self.total).into());
@@ -192,9 +209,11 @@ impl State {
         let tx = self.tx.clone();
         let t = track.clone();
         let m = self.music.clone();
-        self.jobs.push(tokio::spawn(async move {
-            let _ = tx.send(Event::Ready(id, audio::prepare(m, t).await));
-        }));
+        if !continuing {
+            self.jobs.push(tokio::spawn(async move {
+                let _ = tx.send(Event::Ready(id, audio::prepare(m, t).await));
+            }));
+        }
         let tx = self.tx.clone();
         let http = self.http.clone();
         let t = track.clone();
@@ -202,7 +221,40 @@ impl State {
             let _ = tx.send(Event::Lines(id, lyrics::load(&http, &t).await));
         }));
         let url = text(&track, "art").to_string();
-        if reqwest::Url::parse(&url).is_ok_and(|u| {
+        if let Some(path) = track["path"].as_str() {
+            let path = path.to_owned();
+            let tx = self.tx.clone();
+            self.jobs.push(tokio::task::spawn_blocking(move || {
+                use lofty::prelude::*;
+                let Ok(file) = lofty::read_from_path(path) else {
+                    return;
+                };
+                let Some(pic) = file
+                    .primary_tag()
+                    .or_else(|| file.first_tag())
+                    .and_then(|t| t.pictures().first())
+                else {
+                    return;
+                };
+                if pic.data().len() > 4_000_000 {
+                    return;
+                }
+                let mut reader = image::ImageReader::new(std::io::Cursor::new(pic.data()));
+                let mut limits = image::Limits::default();
+                limits.max_image_width = Some(2400);
+                limits.max_image_height = Some(2400);
+                reader.limits(limits);
+                if let Ok(img) = reader
+                    .with_guessed_format()
+                    .and_then(|r| r.decode().map_err(std::io::Error::other))
+                {
+                    let _ = tx.send(Event::Art(
+                        id,
+                        img.thumbnail_exact(120, 120).to_rgb8().into_raw(),
+                    ));
+                }
+            }));
+        } else if reqwest::Url::parse(&url).is_ok_and(|u| {
             u.scheme() == "https"
                 && u.host_str().is_some_and(|h| {
                     h.ends_with(".ggpht.com")
@@ -272,6 +324,9 @@ impl State {
         }
     }
     fn action(&mut self, p: &Player, k: &str) {
+        if self.sound_settings(p, k) {
+            return;
+        }
         if self.plus(p, k) {
             return;
         }
@@ -442,6 +497,9 @@ impl State {
                     }
                 }
             }
+            Event::Warm(id, d) if id == self.serial => {
+                self.warm = Some(d);
+            }
             Event::Ready(id, res) if id == self.serial => {
                 self.pending = false;
                 match res.and_then(|file| {
@@ -457,6 +515,7 @@ impl State {
                             let _ = a.sink.try_seek(Duration::from_secs(self.resume));
                             self.resume = 0;
                         }
+                        a.sink.set_speed(self.speed());
                         self.audio = Some(a);
                         if d > 0. {
                             self.total = d
@@ -499,6 +558,30 @@ impl State {
                 }
             }
             Event::Art(id, bytes) if id == self.serial => {
+                let mut rgb = [0u32; 3];
+                for chunk in bytes.chunks_exact(3) {
+                    for n in 0..3 {
+                        rgb[n] += chunk[n] as u32;
+                    }
+                }
+                let [r, g, b] = rgb.map(|x| (x / 14400) as u8);
+                p.set_palette(slint::Color::from_rgb_u8(r, g, b));
+                if let Some(img) = image::RgbImage::from_raw(120, 120, bytes.clone()) {
+                    let haze =
+                        image::imageops::resize(&img, 8, 8, image::imageops::FilterType::Triangle);
+                    let blur = image::imageops::resize(
+                        &haze,
+                        96,
+                        96,
+                        image::imageops::FilterType::Triangle,
+                    );
+                    p.set_haze(slint::Image::from_rgb8(slint::SharedPixelBuffer::<
+                        slint::Rgb8Pixel,
+                    >::clone_from_slice(
+                        blur.as_raw(), 96, 96
+                    )));
+                    p.set_has_art(true);
+                }
                 p.set_art(slint::Image::from_rgb8(slint::SharedPixelBuffer::<
                     slint::Rgb8Pixel,
                 >::clone_from_slice(
@@ -551,6 +634,7 @@ impl State {
             }
             p.set_status("Sleep timer finished".into())
         }
+        self.transition(p);
         let Some(a) = &self.audio else { return };
         if a.sink.empty() {
             self.audio = None;
@@ -692,6 +776,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shuffle: false,
         timer: None,
         last_line: None,
+        warming: false,
+        warm: None,
+        joined: None,
+        fading: None,
         pending: false,
         room: db["room"].take(),
         last_tick: Instant::now(),
@@ -771,7 +859,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let guard = std::rc::Rc::new(std::cell::RefCell::new(s));
     let state = guard.clone();
     let mut last_frame = Instant::now();
-    let timer = Timer::default();
+    let timer = Rc::new(Timer::default());
+    let adaptive = Rc::downgrade(&timer);
+    let mut interval = 50;
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         if let Some(p) = weak.upgrade() {
             let mut s = state.borrow_mut();
@@ -780,6 +870,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             #[cfg(windows)]
             desktop.poll(&p, &mut s);
+            let target = if !p.get_playing() && !s.pending {
+                150
+            } else if s.room["mode"] == "Lite" || p.window().is_minimized() {
+                100
+            } else {
+                40
+            };
+            if target != interval {
+                if let Some(t) = adaptive.upgrade() {
+                    t.set_interval(Duration::from_millis(target));
+                }
+                interval = target;
+            }
             if s.room["mode"] == "Lite" && last_frame.elapsed().as_millis() < 95 {
                 return;
             }

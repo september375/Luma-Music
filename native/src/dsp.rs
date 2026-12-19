@@ -1,4 +1,4 @@
-// Four low-pass splits give five bands. One set of filters per channel.
+// Nine low-pass splits give ten adjustable bands. One set of filters per channel.
 // The audio callback never locks or allocates.
 use rodio::{source::SeekError, Source};
 use std::sync::{
@@ -7,6 +7,9 @@ use std::sync::{
 };
 #[derive(Default)]
 pub struct Meter {
+    pub bands: [AtomicU32; 10],
+    pub shift: AtomicU32,
+    pub normalize: AtomicU32,
     pub mono: AtomicU32,
     pub balance: AtomicU32,
     pub gain: AtomicU32,
@@ -27,9 +30,13 @@ const GAINS: [[f32; 5]; 5] = [
 pub struct Filter<S> {
     source: S,
     control: Arc<Meter>,
-    state: Vec<[f32; 4]>,
-    alpha: [f32; 4],
+    state: Vec<[f32; 9]>,
+    alpha: [f32; 9],
     peak: [f32; 5],
+    delay: Vec<f32>,
+    cursor: usize,
+    phase: f32,
+    envelope: f32,
     right: f32,
     quiet: u32,
     channel: usize,
@@ -39,16 +46,21 @@ pub struct Filter<S> {
 impl<S: Source<Item = f32>> Filter<S> {
     pub fn new(source: S, control: Arc<Meter>) -> Self {
         let rate = source.sample_rate().max(1);
-        let alpha = [180., 600., 2000., 7000.]
+        let alpha = [44., 88., 177., 354., 707., 1414., 2828., 5657., 11314.]
             .map(|hz| 1. - (-std::f32::consts::TAU * hz / rate as f32).exp());
         Self {
-            state: vec![[0.; 4]; source.channels().max(1) as usize],
-            source,
+            state: vec![[0.; 9]; source.channels().max(1) as usize],
+
             control,
             alpha,
             peak: [0.; 5],
+            delay: vec![0.; (rate as usize / 22 + 4) * source.channels().max(1) as usize],
+            cursor: 0,
+            phase: 0.,
+            envelope: 0.,
             right: 0.,
             quiet: 0,
+            source,
             channel: 0,
             count: 0,
             interval: (rate / 20).max(1),
@@ -94,16 +106,19 @@ impl<S: Source<Item = f32>> Iterator for Filter<S> {
         let preset = self.control.preset.load(Relaxed).min(4) as usize;
         let mut prev = 0.;
         let mut y = 0.;
-        for i in 0..5 {
-            let low = if i == 4 {
+        let mut adjusted = false;
+        for i in 0..10 {
+            let low = if i == 9 {
                 x
             } else {
                 z[i] += self.alpha[i] * (x - z[i]);
                 z[i]
             };
             let band = low - prev;
-            self.peak[i] = self.peak[i].max(band.abs());
-            y += band * GAINS[preset][i];
+            self.peak[i / 2] = self.peak[i / 2].max(band.abs());
+            let scale = f32::from_bits(self.control.bands[i].load(Relaxed));
+            adjusted |= scale > 0. && scale != 1.;
+            y += band * GAINS[preset][i / 2] * if scale > 0. { scale } else { 1. };
             prev = low;
         }
         self.channel += 1;
@@ -118,12 +133,38 @@ impl<S: Source<Item = f32>> Iterator for Filter<S> {
                 self.peak = [0.; 5];
             }
         }
-        let mut out = if preset == 0 { x } else { y };
+        let mut out = if preset == 0 && !adjusted { x } else { y };
         if self.control.bass.load(Relaxed) > 0 {
             out += (z[0] * 0.8).clamp(-0.32, 0.32);
         }
         let gain = f32::from_bits(self.control.gain.load(Relaxed));
-        Some((if gain > 0. { out * gain } else { out }).clamp(-1., 1.))
+
+        if gain > 0. {
+            out *= gain;
+        }
+        if self.control.normalize.load(Relaxed) > 0 {
+            self.envelope = out.abs().max(self.envelope * 0.99998);
+            out *= (0.72 / self.envelope.max(0.1)).clamp(0.25, 2.);
+        }
+        // Two overlapping variable delays allow pitch to move independently of transport speed.
+        let ratio = f32::from_bits(self.control.shift.load(Relaxed));
+        if ratio > 0. && (ratio - 1.).abs() > 0.0001 {
+            let n = self.delay.len();
+            let window = (n / channels - 3) as f32;
+            self.delay[self.cursor] = out;
+            let tap = |phase: f32| {
+                let d = 1. + phase * window;
+                let i = (self.cursor + n - (d as usize) * channels) % n;
+                self.delay[i] * (1. - d.fract()) + self.delay[(i + n - channels) % n] * d.fract()
+            };
+            let w = 1. - (2. * self.phase - 1.).abs();
+            out = tap(self.phase) * w + tap((self.phase + 0.5) % 1.) * (1. - w);
+            self.cursor = (self.cursor + 1) % n;
+            if self.channel == 0 {
+                self.phase = (self.phase + (1. - ratio) / window).rem_euclid(1.)
+            }
+        }
+        Some(out.clamp(-1., 1.))
     }
 }
 impl<S: Source<Item = f32>> Source for Filter<S> {
@@ -143,7 +184,9 @@ impl<S: Source<Item = f32>> Source for Filter<S> {
         self.source.try_seek(pos)?;
         self.quiet = 0;
         self.control.skipped.store(0, Relaxed);
-        self.state.fill([0.; 4]);
+        self.delay.fill(0.);
+        self.envelope = 0.;
+        self.state.fill([0.; 9]);
         self.channel = 0;
         self.peak = [0.; 5];
         Ok(())

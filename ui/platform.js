@@ -193,7 +193,10 @@ export async function song(file) {
 }
 
 export async function download(name, data) {
-  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+  const blob =
+    data instanceof Blob
+      ? data
+      : new Blob([JSON.stringify(data)], { type: "application/json" });
   if (native) {
     const path = await save({ defaultPath: name });
     if (path) await writeFile(path, new Uint8Array(await blob.arrayBuffer()));

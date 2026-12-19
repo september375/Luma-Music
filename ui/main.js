@@ -166,7 +166,12 @@ const defaults = () => ({
   fast: false,
   compact: false,
   collapsed: false,
-  eq: [0, 0, 0, 0, 0],
+  eq: Array(10).fill(0),
+  canvas22: true,
+  lyricFont: "",
+  lyricSize: 32,
+  lyricAlign: "left",
+  lyricShift: 0,
   fade: 0,
   radio: false,
   visual: true,
@@ -357,7 +362,7 @@ function navigation() {
   $("#add").innerHTML = btn("import", Plus, "Import audio", "", "primary");
 }
 function go(v, a = "", push = true) {
-  document.body.classList.remove("immersive");
+  theatre(false);
   if (push && (view !== v || arg !== a))
     historyStack.push([view, arg, search.value, mode]);
   if (historyStack.length > 40) historyStack.shift();
@@ -397,8 +402,7 @@ function go(v, a = "", push = true) {
     query();
 }
 function back() {
-  if (document.body.classList.contains("immersive"))
-    return document.body.classList.remove("immersive");
+  if (document.body.classList.contains("immersive")) return theatre(false);
   if (dialog.open) return dialog.close();
   const [v, a, q, m] = historyStack.pop() || ["Home", "", "", "Music"];
   mode = m;
@@ -719,19 +723,23 @@ function localPage() {
       pill("new", Plus, "Create playlist", "primary") +
       pill("bring", Import, "Import playlists") +
       pill("m3u", Import, "Import M3U") +
+      feature("Vault", "Vault") +
+      folderTools() +
       "</div>" +
       grid(
-        s.lists.map((p) =>
-          card(
-            {
-              ...p,
-              description:
-                p.description ||
-                p.ids.length + (p.ids.length === 1 ? " track" : " tracks"),
-            },
-            "list:" + p.id,
+        s.lists
+          .filter((v) => !folder || v.folder === folder)
+          .map((p) =>
+            card(
+              {
+                ...p,
+                description:
+                  p.description ||
+                  p.ids.length + (p.ids.length === 1 ? " track" : " tracks"),
+              },
+              "list:" + p.id,
+            ),
           ),
-        ),
       )
     );
   let head = view === "Library" ? shortcuts([4, 5, 6, 7, 8, 9]) : "";
@@ -821,7 +829,12 @@ function searchBody() {
   const q = phrase();
   if (!q)
     return recentQueries.length
-      ? '<h2>Recent searches</h2><div class="actions">' +
+      ? (s.artistHistory?.length
+          ? '<h2>Recent artist searches</h2><div class="actions">' +
+            s.artistHistory.map((v, i) => feature("Artist:" + i, v)).join("") +
+            "</div>"
+          : "") +
+          '<h2>Recent searches</h2><div class="actions">' +
           recentQueries
             .map((text, i) => pill("recent:" + i, History, text))
             .join("") +
@@ -1117,7 +1130,13 @@ async function query(more = false) {
     }
     if (gen !== generation) return;
     if (isSearch && !more && data.items.length) {
-      remember(recentQueries, q);
+      if (!privateSession) {
+        remember(recentQueries, q);
+        if (mode === "Artists") {
+          s.artistHistory ??= [];
+          remember(s.artistHistory, q);
+        }
+      }
       save();
     }
     if (view === "Artist" && !more) releases = data.albums || [];
@@ -1244,7 +1263,11 @@ async function extendRadio() {
         player.play(next);
         return true;
       }
-      const picks = recommendations(result.items, queue, s.recent);
+      const top = summary(s.book, "", byId).artists.slice(0, 10);
+      const picks = recommendations(result.items, queue, s.recent).sort(
+        (a, b) =>
+          Number(top.includes(b.artist)) - Number(top.includes(a.artist)),
+      );
       if (picks.length) {
         // Finish the current result page before following its continuation.
         radioCursor = {
@@ -1319,7 +1342,7 @@ function extras(field) {
         "preset:" + k,
         null,
         k,
-        String(v) === String(s.pref.eq) ? "primary" : "",
+        String(v.flatMap((x) => [x, x])) === String(s.pref.eq) ? "primary" : "",
       ),
     )
     .join("")}</div>`;
@@ -1374,6 +1397,7 @@ async function fetchLyrics(t = player.current, manual = false) {
   return request;
 }
 function showWords(time) {
+  time -= s.pref.lyricShift / 1000;
   const lines = player.current?.lines || [];
   let lo = 0,
     hi = lines.length;
@@ -1398,6 +1422,10 @@ function showWords(time) {
     wordNodes = activeWords.map((w) => {
       const span = document.createElement("span");
       span.textContent = w.text;
+      span.onclick = (e) => {
+        e.stopPropagation();
+        player.seek(Math.max(0, w.t + s.pref.lyricShift / 1000));
+      };
       return span;
     });
     node.replaceChildren(...wordNodes);
@@ -1532,6 +1560,10 @@ player.onTrack = (a) => {
   };
 };
 function draw() {
+  document.body.classList.toggle(
+    "cinema22",
+    view === "Now Playing" || view === "Lyrics",
+  );
   clearTimeout(homeTimer);
   homeRows.clear();
   collection = [];
@@ -1656,7 +1688,7 @@ function now() {
   const t = player.current || byId(s.queue[0]) || s.tracks[0];
   return !t
     ? empty("Choose music", "Import your first track.", add)
-    : `<section class="now">${art(t, true)}<div><small>NOW PLAYING</small><h2>${esc(t.title)}</h2><p>${esc(t.artist)}</p>${s.pref.visual && player.a?.g && !s.pref.fast ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}${progress() + controls() + volume()}<div class="actions">${like(t.id) + btn("stop", Square, "Stop") + btn("lyrics", AudioLines, "Lyrics") + btn("nav:9", ListEnd, "Playback queue") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("timer", Disc3, "Sleep timer") + btn("focus", Expand, "Focus mode") + btn("connect", AudioLines, "Luma Connect") + btn("menu:" + t.id, Ellipsis, "Track options")}</div></div></section>`;
+    : `<section class="now">${art(t, true)}<div><small>NOW PLAYING</small><h2>${esc(t.title)}</h2><p>${esc(t.artist)}</p>${s.pref.visual && player.a?.g && !s.pref.fast ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}${progress() + controls() + volume()}<div class="actions">${like(t.id) + btn("stop", Square, "Stop") + btn("lyrics", AudioLines, "Lyrics") + btn("nav:9", ListEnd, "Playback queue") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("timer", Disc3, "Sleep timer") + pill("focus", Expand, "Theatre") + btn("connect", AudioLines, "Luma Connect") + btn("menu:" + t.id, Ellipsis, "Track options")}</div></div></section>`;
 }
 function lyrics() {
   const t = player.current;
@@ -1668,6 +1700,7 @@ function lyrics() {
         btn("toggle", player.playing ? Pause : Play, "Play or pause") +
         (native ? pill("lookup", Search, "Find on LRCLIB") : "") +
         pill("lrc", Import, "Load LRC file") +
+        feature("Lyrics", "Lyrics studio") +
         "</div>" +
         (t.lines?.length
           ? '<small class="timing">' +
@@ -1678,7 +1711,7 @@ function lyrics() {
             t.lines
               .map(
                 (l, i) =>
-                  `<button class="line" data-do="line:${i}">${esc(l.text)}</button>`,
+                  `<button class="line" data-do="line:${i}">${esc(l.text)}</button>${extraLine(t, i)}`,
               )
               .join("")
           : pendingLyrics.has(t)
@@ -1732,7 +1765,7 @@ ${field("fast", "Performance mode") + field("compact", "Compact player") + (p.th
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
 ${extras(field)}<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
-${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [90, 350, 1000, 4000, 12000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
+${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
 <h2>Accounts & discovery</h2><div class="actions">${pill("bring", Import, "Import playlists") + pill("forgetSearch", Trash2, "Clear search history")}</div>
 <div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults")}</div></section>`;
 }
@@ -2120,6 +2153,7 @@ async function action(code) {
     search.value = [old?.title, old?.artist].filter(Boolean).join(" ");
     return go("Search");
   }
+  if (k.startsWith("z")) return experience(k, a, p);
   if (k.startsWith("x")) return extended(k, a, p);
   switch (k) {
     case "studio":
@@ -2146,13 +2180,13 @@ async function action(code) {
       break;
     }
     case "preset":
-      s.pref.eq = [...presets[a]];
+      s.pref.eq = presets[a].flatMap((v) => [v, v]);
       player.apply();
       break;
     case "lookup":
       return fetchLyrics(player.current, true);
     case "focus":
-      document.body.classList.toggle("immersive");
+      theatre(!document.body.classList.contains("immersive"));
       return;
     case "timer":
       return popup(
@@ -2292,6 +2326,7 @@ async function action(code) {
       stopQuery();
       return query();
     case "forgetSearch":
+      s.artistHistory = [];
       recentQueries.length = 0;
       pickedSeed = "";
       pagesCache.clear();
@@ -2498,7 +2533,9 @@ async function action(code) {
       if (s.pref.autoLyrics && isMusicId(s.id)) fetchLyrics();
       return go("Lyrics");
     case "line":
-      return player.seek(player.current.lines[i].t);
+      return player.seek(
+        Math.max(0, player.current.lines[i].t + s.pref.lyricShift / 1000),
+      );
     case "lrc": {
       const t = player.current;
       await pick(["lrc"], false, async (f) => {
@@ -2506,6 +2543,8 @@ async function action(code) {
         const lines = lrc(await f.text());
         if (!lines.length) throw Error("No timestamps found");
         t.lines = lines;
+        delete t.harmony;
+        delete t.translation;
       });
       break;
     }
@@ -2589,6 +2628,7 @@ async function action(code) {
         }
         await win.setMinSize(new LogicalSize(340, mini ? 440 : 100));
         await win.setSize(mini ? prior : new LogicalSize(650, 118));
+        await win.setAlwaysOnTop(!mini).catch(() => {});
       }
       mini = !mini;
       break;
@@ -2666,6 +2706,40 @@ document.onclick = (e) => {
   const b = e.target.closest("[data-do]");
   if (b) {
     e.preventDefault();
+    // Resolve the clicked word only for the line being hit, keeping long songs cheap.
+    if (
+      b.classList.contains("line") &&
+      !b.classList.contains("on") &&
+      e.detail > 0 &&
+      b.firstChild?.nodeType === 3
+    ) {
+      const track = player.current;
+      const i = Number(b.dataset.do.split(":")[1]);
+      if (track?.lines?.[i]) {
+        const range = document.createRange(),
+          node = b.firstChild;
+        let cursor = 0;
+        for (const w of wordTimes(track.lines, i, track.duration)) {
+          const start = node.data.indexOf(w.text, cursor);
+          if (start < 0) continue;
+          cursor = start + w.text.length;
+          range.setStart(node, start);
+          range.setEnd(node, cursor);
+          if (
+            [...range.getClientRects()].some(
+              (r) =>
+                e.clientX >= r.left &&
+                e.clientX <= r.right &&
+                e.clientY >= r.top &&
+                e.clientY <= r.bottom,
+            )
+          ) {
+            player.seek(Math.max(0, w.t + s.pref.lyricShift / 1000));
+            return;
+          }
+        }
+      }
+    }
     run(b.dataset.do);
   }
 };
@@ -2901,11 +2975,13 @@ async function startApp() {
     const pref = defaults();
     for (const k of Object.keys(pref)) {
       let value = v.pref?.[k];
+      if (k === "eq" && Array.isArray(value) && value.length === 5)
+        value = value.flatMap((v) => [v, v]);
       if (
         typeof value === typeof pref[k] &&
         (k !== "eq" ||
           (Array.isArray(value) &&
-            value.length === 5 &&
+            value.length === 10 &&
             value.every(Number.isFinite)))
       )
         pref[k] = value;
@@ -3074,6 +3150,13 @@ function applyStyle(pref) {
   b.classList.toggle("railSide", pref.rail);
   b.style.setProperty("--reflection", String(pref.reflect / 350));
   b.style.fontFamily = pref.font;
+  b.classList.toggle(
+    "motion22",
+    pref.canvas22 && !pref.fast && !pref.battery && !pref.oled,
+  );
+  b.style.setProperty("--lyrics-font", pref.lyricFont || "inherit");
+  b.style.setProperty("--lyrics-size", pref.lyricSize + "px");
+  b.style.setProperty("--lyrics-align", pref.lyricAlign);
   const next = pref.fast || pref.battery || pref.oled ? "" : pref.bg;
   if (next !== background) {
     background = next;
@@ -3145,6 +3228,9 @@ const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
     '<h2>Luma Studio</h2><div class="actions">' +
+    feature("Transfer", "Luma Transfer") +
+    feature("Vault", "Luma Vault") +
+    feature("Duplicates", "Find duplicates") +
     tool("Party", "Listening party") +
     tool("Friends", "Listening profiles") +
     tool(
@@ -3165,6 +3251,7 @@ function plusSettings(field) {
     field("oled", "OLED black") +
     field("rail", "Narrow sidebar") +
     field("reflect", "Glass reflections", "range") +
+    field("canvas22", "Luma Canvas · moving artwork") +
     field("animate", "Animate playlist covers") +
     (window.LumaAudio
       ? "<h2>Android playback</h2>" +
@@ -3344,6 +3431,9 @@ async function extended(k, a, p) {
         "<h2>" +
           esc(p.name) +
           "</h2>" +
+          feature("Folder", "Move to folder") +
+          feature("Lock", "Move to Vault") +
+          feature("Collab", "Collaborate") +
           tool("Bulk", "Select songs") +
           tool("Title", "Sort by title") +
           tool("ByArtist", "Sort by artist") +
@@ -3435,7 +3525,7 @@ async function extended(k, a, p) {
         popup(
           "<h2>Merge " +
             data.lists.length +
-            " playlists?</h2><p>Adds copies, likes, follows and online titles. Applies the saved theme. Local audio must already exist on this device. Listening history and queue stay unchanged.</p>" +
+            " playlists?</h2><p>Adds copies, likes, follows and online titles. Applies the saved theme. Local audio must already exist on this device. Listening history and queue stay unchanged. Encrypted playlists remain in their original Vault.</p>" +
             tool("Merge", "Merge"),
         );
       });
@@ -3516,6 +3606,15 @@ async function syncParty(room, add) {
     room.members = data.members;
     room.tracks = onlineSongs(data.tracks.slice(0, 100));
     for (const t of room.tracks) if (!byId(t.id)) local.set(t.id, t);
+    if (room.collab) {
+      const shared = s.lists.find((p) => p.id === room.collab);
+      const list = room.tracks.map((v) => v.id);
+      if (shared && String(shared.ids) !== String(list)) {
+        shared.ids = list;
+        save();
+        if (view === "Mix" && arg === shared.id) draw();
+      }
+    }
     if (!room.live) return;
     s.queue = room.tracks.map((t) => t.id);
     if (!room.host && data.state && !player.pending) {
@@ -3571,6 +3670,8 @@ function showParty() {
         "Live",
         party.live ? "Stop syncing" : "Sync playback and replace queue",
       ) +
+      feature("Blend", "Luma Blend") +
+      feature("Collaborative", "Save collaborative playlist") +
       tool("AddLive", "Add current song") +
       tool("Keep", "Save playlist") +
       tool("Party", "Refresh members") +
@@ -3711,5 +3812,306 @@ async function social(k, p) {
     leaveParty();
     throw e;
   }
+}
+
+import {
+  seal,
+  openVault,
+  blend,
+  transfer,
+  translate,
+  lyricImage,
+} from "./experience.js";
+const feature = (key, name) => pill("z" + key, null, name);
+let folder = "";
+const folders = () => [
+  ...new Set(s.lists.map((x) => x.folder).filter(Boolean)),
+];
+function folderTools() {
+  if (!folders().includes(folder)) folder = "";
+  return folders().length
+    ? feature("Group:all", "All folders") +
+        folders()
+          .map((v, i) => feature("Group:" + i, (folder === v ? "✓ " : "") + v))
+          .join("")
+    : "";
+}
+function theatre(on) {
+  if (document.body.classList.contains("immersive") === on) return;
+  document.body.classList.toggle("immersive", on);
+  if (
+    native &&
+    window.__TAURI_INTERNALS__?.metadata?.currentWindow &&
+    !/Android/i.test(navigator.userAgent)
+  )
+    getCurrentWindow()
+      .setFullscreen(on)
+      .catch(() => {});
+  else if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (document.fullscreenElement)
+    document.exitFullscreen().catch(() => {});
+}
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) document.body.classList.remove("immersive");
+});
+function extraLine(t, i) {
+  const side = t.harmony?.[i],
+    tr = t.translation?.[i];
+  return (
+    (side ? '<div class="harmony22">♫ ' + esc(side) + "</div>" : "") +
+    (tr ? '<div class="translation22">' + esc(tr) + "</div>" : "")
+  );
+}
+const vaultPrompt = (key, label) =>
+  popup(
+    "<h2>" +
+      label +
+      '</h2><p>Vault encrypts playlist names and track references. Songs, playback history and existing exports remain separate. Keep your password. It cannot be recovered.</p><input id="vaultKey" autocomplete="off" type="password" placeholder="Password · at least 10 characters">' +
+      (key === "Seal"
+        ? '<input id="vaultRepeat" type="password" autocomplete="off" placeholder="Repeat password">'
+        : "") +
+      feature(key, label),
+  );
+async function experience(k, a, p) {
+  const t = player.current,
+    pref = s.pref;
+  switch (k) {
+    case "zArtist":
+      mode = "Artists";
+      search.value = s.artistHistory[+a];
+      return go("Search");
+    case "zGroup":
+      folder = a === "all" ? "" : folders()[+a];
+      return draw();
+    case "zFolder":
+      return popup(
+        '<h2>Playlist folder</h2><input maxlength="64" id="folder22" placeholder="Blank to remove" value="' +
+          esc(p.folder) +
+          '">' +
+          feature("Move", "Save folder"),
+      );
+    case "zMove":
+      folder = p.folder = $("#folder22").value.trim();
+      break;
+    case "zDuplicates": {
+      const groups = new Map();
+      for (const song of s.tracks) {
+        const key = normalize(song.title) + "|" + normalize(song.artist);
+        const group = groups.get(key) || [];
+        group.push(song);
+        groups.set(key, group);
+      }
+      const results = [...groups.values()].filter((v) => v.length > 1);
+      return popup(
+        "<h2>Potential duplicates</h2><p>Matches by title and artist. Review different recordings before removing tracks.</p>" +
+          (results.length
+            ? results
+                .flat()
+                .map((v) =>
+                  pill(
+                    "menu:" + v.id,
+                    Music2,
+                    v.file + " · " + clock(v.duration),
+                  ),
+                )
+                .join("")
+            : "No matches"),
+      );
+    }
+    case "zLock":
+      return vaultPrompt("Seal", "Move to Vault");
+    case "zVault":
+      return popup(
+        "<h2>Luma Vault</h2><p>Choose a protected playlist to restore it to the regular library.</p>" +
+          ((s.vault || [])
+            .map((_, i) => feature("Unlock:" + i, "Locked playlist " + (i + 1)))
+            .join("") || "Use Manage inside a playlist to lock it."),
+      );
+    case "zUnlock":
+      return vaultPrompt("Unseal:" + a, "Decrypt and restore");
+    case "zSeal":
+    case "zUnseal": {
+      const field = $("#vaultKey"),
+        password = field.value;
+      field.value = "";
+      if (readonly) throw Error("Library is read-only");
+      if (k === "zSeal") {
+        const confirm = $("#vaultRepeat");
+        const match = confirm.value === password;
+        confirm.value = "";
+        if (!match) throw Error("Passwords differ");
+        const item = await seal(
+          { playlist: p, tracks: onlineSongs(ids(p.ids)) },
+          password,
+        );
+        if (!s.lists.includes(p)) throw Error("Playlist changed");
+        (s.vault ??= []).push(item);
+        s.lists = s.lists.filter((v) => v !== p);
+        previous = previous.filter((v) => v.id !== p.id);
+        if (s.versions) delete s.versions[p.id];
+      } else {
+        const item = s.vault[+a],
+          unlocked = await openVault(item, password);
+        if (!s.vault.includes(item)) return;
+        for (const v of onlineSongs(unlocked.tracks))
+          if (!byId(v.id)) local.set(v.id, v);
+        s.lists.unshift(unlocked.playlist);
+        s.vault = s.vault.filter((v) => v !== item);
+      }
+      saveNow();
+      folder = "";
+      return go("Playlists");
+    }
+    case "zTransfer":
+      return popup(
+        "<h2>Luma Transfer</h2><p>Send up to 1,000 YouTube tracks and your current position as a queue file. Local files stay here. Opening a queue replaces the current queue.</p>" +
+          feature("SendQueue", "Export queue") +
+          feature("ReceiveQueue", "Open and play queue"),
+      );
+    case "zSendQueue": {
+      const queue = onlineSongs(ids(s.queue)).slice(0, 1000);
+      if (!queue.length) throw Error("Queue a YouTube track first");
+      return download("Luma.queue.json", {
+        format: "LumaQueue2",
+        queue,
+        current: s.id,
+        seconds: queue.some((v) => v.id === s.id) ? player.time : 0,
+      });
+    }
+    case "zReceiveQueue":
+      return pick(["json"], false, async (f) => {
+        const data = transfer(await f.text());
+        for (const song of onlineSongs(data.queue))
+          if (!byId(song.id)) local.set(song.id, song);
+        s.queue = data.queue.map((v) => v.id);
+        save();
+        go("Playback Queue");
+        await player.play(
+          s.queue.includes(data.current) ? data.current : s.queue[0],
+          data.seconds,
+        );
+      });
+    case "zBlend": {
+      if (!party) return;
+      const members = party.members.filter((v) => v.member !== party.member);
+      if (!members.length) throw Error("Invite a second listener first");
+      return popup(
+        "<h2>Luma Blend</h2><p>Combine liked artists using available songs from your library and the room.</p>" +
+          members
+            .map((v) => feature("Partner:" + party.members.indexOf(v), v.name))
+            .join(""),
+      );
+    }
+    case "zPartner": {
+      const other = party.members[+a];
+      const mix = blend([...local.values()], artists(), other.artists);
+      if (!mix.length)
+        throw Error("No tracks from these artists are available");
+      s.lists.unshift({
+        name: "Blend · " + other.name,
+        id: crypto.randomUUID(),
+        ids: mix,
+      });
+      save();
+      folder = "";
+      return go("Playlists");
+    }
+    case "zCollab":
+      if (party)
+        throw Error("Leave your current party before hosting this playlist");
+      return social("xShare", p);
+    case "zCollaborative": {
+      if (!party) return;
+      if (!party.collab) {
+        party.collab = crypto.randomUUID();
+        s.lists.unshift({
+          name: "Live · " + party.name,
+          id: party.collab,
+          ids: party.tracks.map((v) => v.id),
+        });
+        save();
+      }
+      toast("Shared additions sync while you stay in the room");
+      return go("Mix", party.collab);
+    }
+    case "zLyrics":
+      return popup(
+        '<h2>Lyrics studio</h2><p>Tap any word to seek. Load a second LRC for backing vocals or a translated version.</p><label>Delay in ms<input type="number" id="lag22" min="-5000" max="5000" value="' +
+          pref.lyricShift +
+          '"></label><label>Font<input id="font22" maxlength="80" value="' +
+          esc(pref.lyricFont) +
+          '" placeholder="System"></label><label>Size<input id="size22" type="number" min="15" max="70" value="' +
+          pref.lyricSize +
+          '"></label><label>Alignment<select id="align22">' +
+          ["left", "center", "right"]
+            .map(
+              (v) =>
+                "<option " +
+                (pref.lyricAlign === v ? "selected" : "") +
+                ">" +
+                v +
+                "</option>",
+            )
+            .join("") +
+          "</select></label>" +
+          feature("Style", "Apply") +
+          feature("Harmony", "Backing LRC") +
+          feature("Translated", "Translated LRC") +
+          feature("Translate", "Translate online") +
+          feature("LineCard", "Save current line as PNG") +
+          feature("ClearLayers", "Clear extra lines"),
+      );
+    case "zStyle":
+      pref.lyricShift = Math.max(-5000, Math.min(5000, +$("#lag22").value));
+      pref.lyricSize = Math.max(15, Math.min(70, +$("#size22").value));
+      pref.lyricAlign = $("#align22").value;
+      pref.lyricFont = $("#font22").value;
+      break;
+    case "zClearLayers":
+      delete t.harmony;
+      delete t.translation;
+      break;
+    case "zLineCard":
+      if (!t.lines?.[activeLine]) throw Error("Play a lyric line first");
+      return download(
+        "Luma-lyric.png",
+        await lyricImage(t, t.lines[activeLine].text, pref.accent),
+      );
+    case "zTranslate":
+      return popup(
+        '<h2>Translate lyrics</h2><p>This sends this song’s lyrics to your chosen LibreTranslate-compatible HTTPS service. It must support browser access and batch requests without an API key.</p><input id="endpoint22" placeholder="https://your-server/translate"><input id="lang22" value="hi" placeholder="Language code">' +
+          feature("Request", "Send lyrics and translate"),
+      );
+    case "zRequest":
+      if (!t?.lines?.length) throw Error("Load lyrics first");
+      toast("Translating…");
+      t.translation = await translate(
+        t.lines,
+        $("#endpoint22").value,
+        $("#lang22").value,
+      );
+      break;
+    case "zHarmony":
+    case "zTranslated": {
+      if (!t?.lines?.length) throw Error("Load lead lyrics first");
+      await pick(["lrc"], false, async (f) => {
+        if (f.size > 500000) throw Error("Lyrics too large");
+        const rows = lrc(await f.text());
+        if (!rows.length) throw Error("No timed lines");
+        const layer = {};
+        let i = 0;
+        for (const line of rows) {
+          while (i + 1 < t.lines.length && t.lines[i + 1].t <= line.t + 0.08)
+            i++;
+          layer[i] = [layer[i], line.text].filter(Boolean).join(" · ");
+        }
+        t[k === "zHarmony" ? "harmony" : "translation"] = layer;
+      });
+      break;
+    }
+  }
+  save();
+  theme();
+  draw();
 }
 startApp();

@@ -41,6 +41,7 @@ impl State {
         self.room["versions"][name] = json!(v);
     }
     pub fn configure(&mut self, p: &Player, new: bool) {
+        self.apply_studio(p);
         let r = &self.room;
         for (key, a) in [
             ("mono", &self.meter.mono),
@@ -135,6 +136,11 @@ impl State {
                 ));
             }
             "Studio" => {
+                rows.push(row(
+                    "Mixer",
+                    "10-band equalizer",
+                    "Speed · pitch · crossfade",
+                ));
                 for (a, b) in [
                     ("mono", "Mono"),
                     ("bass", "Bass boost + limiter"),

@@ -1,13 +1,13 @@
-# Luma Native 2.1 preview
+# Luma Native 2.2 preview
 
-See LUMA-2.1.md for the new menus and limits.
+See LUMA-2.2.md for the new menus and limits.
 
 Extract the Windows ZIP and start Luma-Native.exe. It uses Rust, Slint software rendering and Rodio audio. There is no Chromium, Java helper or WebView in this executable. The preview is unsigned. The native library is separate from your existing Luma library. You can keep both installations.
 
 ## Playing music
 
 - Place audio files in your Music folder and restart, or drag files or a folder onto the executable in Explorer. Luma scans up to 3,000 tracks, five folders deep. File names in the form Artist - Title give the best display.
-- Press Enter in the search field for YouTube Music tracks. Enter a query and click Albums, Artists or Playlists to search those categories. Select a row to open it. Online audio depends on the service returning a supported, unrestricted audio-only MP4/AAC stream of at most 12 MiB. It buffers compressed data to a temporary file before playing, so the start can take some time. Tracks that require authentication may fail.
+- Press Enter in the search field for YouTube Music tracks. Enter a query and click Albums, Artists or Playlists to search those categories. Select a row to open it. Online audio depends on the service returning a supported, unrestricted audio-only MP4/AAC stream of at most 12 MiB. It decodes from a progressively filled temporary file. Formats requiring the final index may need the whole download. Tracks that require authentication may fail.
 - Lyrics load automatically during online track preparation. The request sends title, artist, album and duration when available to LRCLIB. Local tracks look for a matching .lrc file beside the audio. For example, put Sky.lrc next to Sky.mp3. Use Focus for a larger view.
 - Enhanced LRC provides exact timing. Try a line like `[00:01.00]<00:01.00>Leave <00:01.50>the <00:02.00>window <00:02.50>open<00:03.00>`. With line-only LRC, Luma estimates the words within each line. The timing label identifies this fallback.
 - Click EQ to cycle Flat, Bass, Voice, Bright and Warm. Sleep sets a 30-minute timer. Click again to cancel. Radio adds artist-based results when the queue runs out, subject to available matches.

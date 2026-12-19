@@ -40,7 +40,7 @@ pub fn run(
     render();
     rss("2500 tracks");
     if let Some(file) = file {
-        let source = rodio::Decoder::new(std::io::BufReader::new(File::open(file)?))?;
+        let source = rodio::Decoder::new(std::io::BufReader::new(fs::File::open(file)?))?;
         p.set_song("After midnight".into());
         p.set_artist("Luma  /  Test signal".into());
         p.set_playing(true);
