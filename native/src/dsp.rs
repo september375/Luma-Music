@@ -10,6 +10,8 @@ pub struct Meter {
     pub bands: [AtomicU32; 10],
     pub shift: AtomicU32,
     pub normalize: AtomicU32,
+    pub spatial: AtomicU32,
+    pub peak_eq: AtomicU32,
     pub mono: AtomicU32,
     pub balance: AtomicU32,
     pub gain: AtomicU32,
@@ -31,6 +33,10 @@ pub struct Filter<S> {
     source: S,
     control: Arc<Meter>,
     state: Vec<[f32; 9]>,
+    history: Vec<[f32; 2]>,
+    coeff: [f32; 5],
+    config: u32,
+    hz: f32,
     alpha: [f32; 9],
     peak: [f32; 5],
     delay: Vec<f32>,
@@ -49,6 +55,10 @@ impl<S: Source<Item = f32>> Filter<S> {
         let alpha = [44., 88., 177., 354., 707., 1414., 2828., 5657., 11314.]
             .map(|hz| 1. - (-std::f32::consts::TAU * hz / rate as f32).exp());
         Self {
+            history: vec![[0.; 2]; source.channels().max(1) as usize],
+            config: 0,
+            hz: rate as f32,
+            coeff: [1., 0., 0., 0., 0.],
             state: vec![[0.; 9]; source.channels().max(1) as usize],
 
             control,
@@ -96,6 +106,12 @@ impl<S: Source<Item = f32>> Iterator for Filter<S> {
                 } else {
                     (l, r)
                 };
+                let (l, r) = if self.control.spatial.load(Relaxed) > 0 {
+                    let side = (l - r) * 0.16;
+                    ((l + side) * 0.88, (r - side) * 0.88)
+                } else {
+                    (l, r)
+                };
                 let b = self.control.balance.load(Relaxed) as i32 as f32 / 100.;
                 self.right = r * (1. + b.min(0.));
                 break l * (1. - b.max(0.));
@@ -136,6 +152,32 @@ impl<S: Source<Item = f32>> Iterator for Filter<S> {
         let mut out = if preset == 0 && !adjusted { x } else { y };
         if self.control.bass.load(Relaxed) > 0 {
             out += (z[0] * 0.8).clamp(-0.32, 0.32);
+        }
+        let config = self.control.peak_eq.load(Relaxed);
+        if self.config != config {
+            self.config = config;
+            self.history.fill([0.; 2]);
+            let db = (config >> 21) as f32 - 12.;
+            let q = ((config >> 14) & 127).max(1) as f32 / 10.;
+            let omega = std::f32::consts::TAU * ((config & 16383) as f32 / self.hz).min(0.47);
+            let alpha = omega.sin() / (2. * q);
+            let a = 10f32.powf(db / 40.);
+            let d = 1. + alpha / a;
+            self.coeff = [
+                (1. + alpha * a) / d,
+                -2. * omega.cos() / d,
+                (1. - alpha * a) / d,
+                -2. * omega.cos() / d,
+                (1. - alpha / a) / d,
+            ];
+        }
+        if config != 0 && config >> 21 != 12 {
+            let v = &mut self.history[(self.channel + channels - 1) % channels];
+            let [b0, b1, b2, a1, a2] = self.coeff;
+            let val = out * b0 + v[0];
+            v[0] = out * b1 - val * a1 + v[1];
+            v[1] = out * b2 - val * a2;
+            out = val;
         }
         let gain = f32::from_bits(self.control.gain.load(Relaxed));
 
@@ -184,6 +226,7 @@ impl<S: Source<Item = f32>> Source for Filter<S> {
         self.source.try_seek(pos)?;
         self.quiet = 0;
         self.control.skipped.store(0, Relaxed);
+        self.history.fill([0.; 2]);
         self.delay.fill(0.);
         self.envelope = 0.;
         self.state.fill([0.; 9]);
@@ -217,4 +260,18 @@ fn stereo_controls_and_silence() {
     let count = Filter::new(src, meter.clone()).count();
     assert!(count < 800);
     assert_eq!(count as u32 + meter.skipped.load(Relaxed) * 2, 2000);
+}
+
+#[test]
+fn peak_filter_is_stable() {
+    let m = Arc::new(Meter::default());
+    m.peak_eq
+        .store(crate::spark::peak_value(1000, 10, 6), Relaxed);
+    let input = (0..4800)
+        .map(|i| (std::f32::consts::TAU * i as f32 / 48.).sin() * 0.1)
+        .collect::<Vec<f32>>();
+    let src = rodio::buffer::SamplesBuffer::new(1, 48000, input);
+    let out = Filter::new(src, m).collect::<Vec<_>>();
+    assert!(out.iter().all(|v| v.is_finite()));
+    assert!((out[2412] - 0.2).abs() < 0.005)
 }

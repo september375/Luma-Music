@@ -1,0 +1,27 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luma Connect</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:36px 22px;max-width:520px;font:16px system-ui;color:#fff;background:radial-gradient(ellipse at 14% 0,#603653,transparent 60%),#131121;min-height:100vh}small{letter-spacing:3px;color:#ffadc3}section{padding:24px 18px;border-radius:30px;background:#ffffff0f;border:1px solid #ffffff30;margin:28px 0}h1{font-size:28px;margin:8px 0;overflow-wrap:anywhere}p{opacity:.75}input{width:100%;accent-color:#ffa5bc;margin:15px 0}button{border-radius:22px;color:inherit;border:1px solid #ffffff20;background:#ffffff12;font:inherit;padding:13px 16px}div{display:flex;gap:8px}div button{flex:1}#toggle,.active{background:#ffa5bc;color:#261225}ol{padding:0}li{list-style:none;margin:7px 0}li button{width:100%;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+</style>
+<small>LUMA • CONNECT</small><section><h1 id="song">Connecting…</h1><p id="artist"></p>
+<label>Position<input id="seek" type=range max=1000></label>
+<div><button id="prev">Prev</button><button id="toggle">Play</button><button id="next">Next</button></div>
+<br><label>Volume<input id="volume" type=range max=100></label></section>
+<small id="label">QUEUE</small><ol></ol>
+<script>
+const $=id=>document.getElementById(id),token=location.hash.slice(1)||sessionStorage.key23;sessionStorage.key23=token;history.replaceState(null,"","/");
+let last="",busy=false;
+async function request(cmd="state"){
+ if(busy&&cmd==="state")return;busy=true;
+ try{const res=await fetch("/"+cmd,{method:"POST",headers:{"Authorization":"Bearer "+token},cache:"no-store",signal:AbortSignal.timeout(3800)});
+ if(!res.ok)throw Error();const v=await res.json();
+ $("song").textContent=v.title;$("artist").textContent=v.artist;$("toggle").textContent=v.play?"Pause":"Play";
+ for(const key of ["seek","volume"])if(!$(key).matches(":active"))$(key).value=v[key];
+ const sig=JSON.stringify([v.queue,v.index,v.start]);if(last!==sig){
+ last=sig;document.querySelector("ol").replaceChildren(...v.queue.map((name,i)=>{const item=document.createElement("li"),b=document.createElement("button");b.textContent=name;b.className=v.index===i+v.start?"active":"";b.onclick=()=>request("jump/"+(i+v.start));item.append(b);return item}))}
+ }catch{$("song").textContent="Disconnected";$("artist").textContent="Scan a new code on your computer."}finally{busy=false}
+}
+for(const key of ["toggle","prev","next"])$(key).onclick=()=>request(key);
+for(const key of ["seek","volume"])$(key).onchange=()=>request(key+"/"+$(key).value);
+request();setInterval(()=>{if(!document.hidden)request()},1250)
+</script></html>

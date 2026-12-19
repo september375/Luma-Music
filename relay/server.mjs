@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 // Host key is returned once and never included in invites.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-const profiles = new Map();
+const profiles = new Map(),
+  cloud = new Map();
 const rooms = new Map(),
   key = () => randomBytes(24).toString("hex");
 const song = (t) => {
@@ -16,6 +17,7 @@ const song = (t) => {
 };
 const now = () => Date.now();
 setInterval(() => {
+  for (const [k, v] of cloud) if (now() - v.at > 86400000) cloud.delete(k);
   for (const [k, v] of rooms) if (now() - v.created > 86400000) rooms.delete(k);
 }, 60000).unref();
 export const server = createServer(async (req, res) => {
@@ -30,15 +32,36 @@ export const server = createServer(async (req, res) => {
     );
   }
   try {
-    if (req.method !== "POST" || !["/profile", "/room"].includes(req.url))
+    if (
+      req.method !== "POST" ||
+      !["/profile", "/room", "/library"].includes(req.url)
+    )
       throw Error();
     let body = "";
     req.setEncoding("utf8");
     for await (const b of req) {
       body += b;
-      if (body.length > 100000) throw Error();
+      if (body.length > (req.url === "/library" ? 1200000 : 100000))
+        throw Error();
     }
     const d = JSON.parse(body);
+    if (req.url === "/library") {
+      let id = d.id;
+      if (!id) {
+        if (
+          cloud.size >= 64 ||
+          d.blob?.v !== 1 ||
+          typeof d.blob?.data !== "string"
+        )
+          throw Error();
+        id = key();
+        cloud.set(id, { blob: d.blob, at: now() });
+        return res.end(JSON.stringify({ id }));
+      }
+      const value = cloud.get(id);
+      if (!value || now() - value.at > 86400000) throw Error();
+      return res.end(JSON.stringify({ blob: value.blob }));
+    }
     if (req.url === "/profile") {
       for (const [id, p] of profiles)
         if (now() - p.at > 86400000) profiles.delete(id);
@@ -69,6 +92,8 @@ export const server = createServer(async (req, res) => {
         created: now(),
         tracks: d.tracks.slice(0, 100).map(song),
         members: new Map(),
+        messages: [],
+        leader: now(),
       });
     }
     const room = rooms.get(id);
@@ -79,7 +104,28 @@ export const server = createServer(async (req, res) => {
       const t = song(d.add);
       if (!room.tracks.some((v) => v.id === t.id)) room.tracks.push(t);
     }
+    if (
+      d.takeover &&
+      d.member &&
+      room.handoff &&
+      room.state?.playing &&
+      now() - room.leader > 15000
+    ) {
+      host = room.host = key();
+      room.handoff = false;
+      room.leader = now();
+    }
+    if (typeof d.message === "string" && d.message.trim() && d.member) {
+      room.messages.push({
+        name: String(d.name).slice(0, 40),
+        text: d.message.trim().slice(0, 300),
+        at: now(),
+      });
+      room.messages = room.messages.slice(-50);
+    }
     if (d.host === room.host && d.state) {
+      room.leader = now();
+      room.handoff = !!d.handoff;
       const { track, playing, time } = d.state;
       room.state = track
         ? {
@@ -90,9 +136,10 @@ export const server = createServer(async (req, res) => {
           }
         : null;
     }
-    if (d.member && room.members.size < 32) {
+    if (d.member && (room.members.size < 32 || room.members.has(d.member))) {
       room.members.set(String(d.member).slice(0, 40), {
         member: String(d.member).slice(0, 40),
+        activity: d.activity ? song(d.activity) : null,
         name: String(d.name).slice(0, 40),
         artists: d.artists.slice(0, 12).map((v) => String(v).slice(0, 80)),
         at: now(),
@@ -105,6 +152,7 @@ export const server = createServer(async (req, res) => {
         host,
         tracks: room.tracks,
         members: [...room.members.values()],
+        messages: room.messages,
         state: room.state,
         now: now(),
       }),

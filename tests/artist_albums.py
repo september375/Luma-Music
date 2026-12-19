@@ -47,7 +47,7 @@ with sync_playwright() as pw:
   p.click('#remoteResults .card')
   click('saveMix')
   p.wait_for_selector('.mix')
-  p.wait_for_function('JSON.parse(localStorage.luma).lists.length===1')
+  p.wait_for_function('localStorage.luma && JSON.parse(localStorage.luma).lists.length===1')
   assert p.evaluate('JSON.parse(localStorage.luma).lists[0].ids')==['yt_abcdefghij'+str(i) for i in range(3)]
   p.fill('#search','Summer Sky')
   click('mode:Albums')

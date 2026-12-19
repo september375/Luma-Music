@@ -9,6 +9,8 @@ component Chip inherits Rectangle {
     touch:=TouchArea {clicked=>{root.hit();}}
 }
 export component Player inherits Window {
+ in property <bool> locking;in property <string> operation;in-out property <string> secret;in-out property <string> again; in property <bool> pairing;in property <image> qr;in property <string> link;
+ in-out property <float> volume-level:75;
  in property <bool> lite;
  in property <bool> has-art;
  in property <image> haze;
@@ -61,7 +63,7 @@ export component Player inherits Window {
   if root.has-art:Image {source:root.haze;image-fit:cover;opacity:0.6;}
   background:@linear-gradient(129deg,root.tone.with-alpha(0.7),#362b5e88,#0b1628dd);
  }
- Rectangle {background:@linear-gradient(164deg,#18112522,#19132888,#080913ee);}
+ Rectangle {background:@linear-gradient(164deg,#18112511,#19132877,#080913dd);}
  }
  
  VerticalLayout {width:parent.width;height:parent.height;padding:16px;spacing:12px;
@@ -69,13 +71,16 @@ export component Player inherits Window {
      Text {text:"Luma";color:#fff;font-weight:800;font-size:26px;vertical-alignment:center;width:76px;}
      search:=LineEdit {text <=> root.input;placeholder-text:"Search YouTube Music…"; accepted(value)=>{root.query("Music",value);}}
      
-     if root.wide:Chip {width:86px;label:"Canvas";active:root.canvas;hit=>{root.act("canvas");}}
+     if root.wide:Chip {width:72px;label:"Luma DJ";hit=>{root.act("DJ");}}
+ if root.wide:Chip {width:82px;label:root.link==""?"Connect":"End link";active:root.link!="";hit=>{root.act("Connect23");}}
+ if root.wide:Chip {width:86px;label:"Canvas";active:root.canvas;hit=>{root.act("canvas");}}
  if root.wide:Chip {width:98px;label:root.theatre?"Exit theatre":"Theatre";active:root.theatre;hit=>{root.act("Theatre");}}
  Chip {width:80px;label:root.focus-mode?"Library":"Focus";hit=>{if root.theatre {root.act("Theatre");}else{root.focus-mode=!root.focus-mode;}}}
    }
    HorizontalLayout {spacing:16px;
      if !root.focus-mode && root.wide: Rectangle { min-width:330px;
-       horizontal-stretch:4;border-radius:26px;background:@linear-gradient(155deg,#ffffff1f,#120e2188);border-width:1px;border-color:#ffffff36;
+       horizontal-stretch:4;border-radius:26px;background:#201d305e;border-width:1px;border-color:#ffffff40;
+ Rectangle {height:1px;width:parent.width - 62px;x:31px;background:@linear-gradient(90deg,#ffffff00,#ffffff80,#ffffff00);}
        VerticalLayout {padding:14px;spacing:9px;
           HorizontalLayout {spacing:4px;
            for item in ["Library","Likes","Recent","Queue","More"]: Chip {label:item;active:root.page==item;hit=>{root.act(item);}}
@@ -119,7 +124,7 @@ export component Player inherits Window {
             Text {text:root.artist;color:#d4bdcd;overflow:elide;font-size:15px;}
           }
         }
-        Text {text:root.before;wrap:word-wrap;overflow:elide;color:#cabac8;font-size:17px;vertical-alignment:bottom;max-height:72px;}
+        Text {opacity:root.theatre?0.5:0.84;text:root.before;wrap:word-wrap;overflow:elide;color:#cabac8;font-size:17px;vertical-alignment:bottom;max-height:72px;}
         lyric:=Rectangle {
            clip:true; min-height:60px;vertical-stretch:1;
            property <length> size:root.theatre?46px:root.focus-mode?34px:26px;
@@ -132,7 +137,7 @@ export component Player inherits Window {
              Text {x:0px - lyric.shift;text:root.phrase;color:#ff91ad;font-size:lyric.size;font-weight:750;}
            }
         }
-        Text {text:root.after;color:#c9b7ca;wrap:word-wrap;overflow:elide;max-height:64px;font-size:17px;}
+        Text {opacity:root.theatre?0.5:0.84;text:root.after;color:#c9b7ca;wrap:word-wrap;overflow:elide;max-height:64px;font-size:17px;}
         HorizontalLayout {height:36px;spacing:10px;
           Text {text:root.timing;color:#d6a8c9;font-size:12px;overflow:elide;vertical-alignment:center;}
           HorizontalLayout {width:44px;spacing:3px;
@@ -150,16 +155,37 @@ export component Player inherits Window {
      Slider {maximum:1000;value:root.progress;changed(v)=>{root.seek(v);}}
      Text {width:110px;text:root.timecode;vertical-alignment:center;color:#fff;horizontal-alignment:right;}
    }
-   Rectangle {height:58px;border-radius:29px;border-width:1px;border-color:#ffffff3d;background:@linear-gradient(174deg,#ffffff20,#ffffff0b);
+   Rectangle {height:58px;border-radius:29px;border-width:1px;border-color:#ffffff3d;background:#ffffff17;drop-shadow-color:#00000044;drop-shadow-offset-y:5px;drop-shadow-blur:12px;
  HorizontalLayout {padding:10px;spacing:8px;
-      Chip {label:"Prev";hit=>{root.act("prev");}}
+      if root.wide:Chip {label:"Hub";hit=>{root.focus-mode=false;root.act("Spark");}} Chip {label:"Prev";hit=>{root.act("prev");}}
       Chip {label:root.playing?"Pause":"Play";active:true;hit=>{root.act("toggle");}}
       Chip {label:"Next";hit=>{root.act("next");}}
       Chip {label:root.liked?"Liked":"Like";active:root.liked;hit=>{root.act("like");}}
       Chip {label:"Lyrics";hit=>{if root.theatre {root.act("Theatre");}else{root.focus-mode=!root.focus-mode;}}}
-      Slider {width:root.wide?124px:70px;maximum:100;value:75;changed(v)=>{root.volume(v);}}}
+      Slider {width:root.wide?124px:70px;maximum:100;value:root.volume-level;changed(v)=>{root.volume-level=v;root.volume(v);}}}
    }
  }
+ if root.pairing:Rectangle {background:#0a0915ed;
+ TouchArea {}
+ VerticalLayout {padding:14px;spacing:8px;alignment:center;
+ Text {text:"Luma Connect";font-size:24px;font-weight:700;color:#fff;horizontal-alignment:center;}
+ Text {text:"Scan on trusted Wi-Fi. Anyone with this link can control playback.";color:#ffe6ed;horizontal-alignment:center;wrap:word-wrap;}
+ Image {source:root.qr;image-fit:contain;height:min(280px,root.height * 0.49);image-rendering:pixelated;}
+ Text {text:root.link;color:#ffcdda;font-size:12px;horizontal-alignment:center;wrap:char-wrap;}
+ HorizontalLayout {spacing:10px;Chip {label:"Disconnect";hit=>{root.act("Connect23");}}Chip {label:"Keep connected";active:true;hit=>{root.act("QRHide");}}}
+ }
+ }
+
+ if root.operation!="":Rectangle {background:#12101cfa;TouchArea {}
+ VerticalLayout {alignment:center;spacing:14px;padding:32px;
+ Text {text:"Luma Vault";font-size:28px;color:white;font-weight:700;}
+ Text {text:"Only the playlist is encrypted. Songs and history remain visible. Keep your password safe.";color:#fcddee;wrap:word-wrap;}
+ LineEdit {text <=>root.secret;input-type:password;placeholder-text:"Password · at least 10 characters";}
+ if root.locking:LineEdit {text <=>root.again;input-type:password;placeholder-text:"Repeat password";}
+ HorizontalLayout {spacing:8px;Chip {label:"Cancel";hit=>{root.act("CancelVault");}}
+ Chip {label:root.locking?"Lock playlist":"Restore playlist";active:true;hit=>{root.act("FinishVault");}}}
+ }}
+
 }
 
 export component LyricsWidget inherits Window {

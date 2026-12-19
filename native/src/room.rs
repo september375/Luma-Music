@@ -44,6 +44,10 @@ impl State {
             self.credit -= n as f32;
             let t = &self.queue[self.index];
             let id = text(t, "id");
+            let slot = (time::OffsetDateTime::now_utc().hour() / 6).to_string();
+            let artist = text(t, "artist");
+            let weight = &mut self.room["hours"][slot][artist];
+            *weight = json!(weight.as_u64().unwrap_or_default() + n);
             let day = time::OffsetDateTime::now_utc().date().to_string();
             self.room["days"][day][id] = json!(true);
             let month = period();
@@ -69,6 +73,7 @@ impl State {
             "More" => {
                 title = "Listening room".into();
                 for (key, name, hint) in [
+                    ("Spark", "Luma 2.3", "DJ · Connect · Clips · Stats"),
                     ("Mixes", "Discover", "Daily mix · Flow · Match"),
                     ("Studio", "Sound studio", "Devices · balance · A–B"),
                     ("Desk", "Desktop", "Game mode · vinyl · widget"),

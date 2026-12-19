@@ -297,7 +297,7 @@ impl Music {
                 .take(8)
                 .map(|s| {
                     let ticket = cache.issue(s.url.clone(), s.size, agent.to_string());
-                    json!({"url":s.url,"mime":s.mime,"size":s.size,"ticket":ticket,"part":PART,"first":FIRST})
+                    json!({"url":s.url,"mime":s.mime,"bitrate":s.bitrate,"size":s.size,"ticket":ticket,"part":PART,"first":FIRST})
                 })
                 .collect(),
         ))

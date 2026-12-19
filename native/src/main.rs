@@ -1,15 +1,19 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 slint::include_modules!();
 mod audio;
+mod beats;
 mod bench;
 #[cfg(windows)]
 mod desktop;
 mod dsp;
 #[path = "../../src-tauri/src/innertube.rs"]
 mod innertube;
+mod locker;
 mod lyrics;
 mod plus;
+mod remote;
 mod room;
+mod spark;
 mod studio;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
@@ -29,7 +33,7 @@ fn clock(t: f32) -> String {
     format!("{}:{:02}", t as u32 / 60, t as u32 % 60)
 }
 fn scan(path: &Path, out: &mut Tracks, depth: u8) {
-    if depth > 5 || out.len() >= 3000 {
+    if depth > 5 || out.len() >= 100000 {
         return;
     }
     if path.is_dir() {
@@ -46,7 +50,7 @@ fn scan(path: &Path, out: &mut Tracks, depth: u8) {
             .unwrap_or("")
             .to_ascii_lowercase()
             .as_str(),
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac"
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "alac" | "aiff" | "aif"
     ) {
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         let (artist, title) = name.split_once(" - ").unwrap_or(("Local library", &name));
@@ -54,6 +58,8 @@ fn scan(path: &Path, out: &mut Tracks, depth: u8) {
     }
 }
 enum Event {
+    Remote(String, Sender<String>),
+    Beats(u64, Option<(beats::Grid, beats::Grid)>),
     Act(String),
     Query(String, String),
     Choose(usize),
@@ -67,11 +73,14 @@ enum Event {
     Library(Tracks),
 }
 struct State {
+    remote: Option<remote::Remote>,
+    grid: Option<(beats::Grid, beats::Grid)>,
+    blend_speed: f32,
     tx: Sender<Event>,
     music: innertube::Music,
     http: reqwest::Client,
-    library: Tracks,
-    items: Tracks,
+    library: Rc<Tracks>,
+    items: Rc<Tracks>,
     queue: Tracks,
     likes: Tracks,
     recent: Tracks,
@@ -102,17 +111,30 @@ struct State {
     credit: f32,
     resume: u64,
 }
+struct Rows(Rc<Tracks>);
+impl slint::Model for Rows {
+    type Data = slint::SharedString;
+    fn row_count(&self) -> usize {
+        self.0.len()
+    }
+    fn row_data(&self, i: usize) -> Option<Self::Data> {
+        self.0
+            .get(i)
+            .map(|t| format!("{}   ·   {}", text(t, "title"), text(t, "artist")).into())
+    }
+    fn model_tracker(&self) -> &dyn slint::ModelTracker {
+        &()
+    }
+}
 impl State {
     fn display(&mut self, p: &Player, page: &str, tracks: Tracks) {
+        self.display_shared(p, page, Rc::new(tracks))
+    }
+    fn display_shared(&mut self, p: &Player, page: &str, tracks: Rc<Tracks>) {
         self.items = tracks;
         p.set_flip(!p.get_flip());
         p.set_page(page.into());
-        p.set_tracks(ModelRc::new(VecModel::from(
-            self.items
-                .iter()
-                .map(|t| format!("{}   ·   {}", text(t, "title"), text(t, "artist")).into())
-                .collect::<Vec<_>>(),
-        )));
+        p.set_tracks(ModelRc::new(Rows(self.items.clone())));
         self.select(p);
     }
     fn select(&self, p: &Player) {
@@ -168,6 +190,10 @@ impl State {
             return;
         };
         self.index = i;
+        self.grid = None;
+        if !continuing {
+            self.blend_speed = 1.;
+        }
         self.room["loop"] = Value::Null;
         self.configure(p, true);
         self.resume = 0;
@@ -207,7 +233,8 @@ impl State {
         p.set_timecode(clock(self.total).into());
         self.select(p);
         let tx = self.tx.clone();
-        let t = track.clone();
+        let mut t = track.clone();
+        t["quality"] = self.room["quality"].clone();
         let m = self.music.clone();
         if !continuing {
             self.jobs.push(tokio::spawn(async move {
@@ -324,6 +351,12 @@ impl State {
         }
     }
     fn action(&mut self, p: &Player, k: &str) {
+        if self.lock_actions(p, k) {
+            return;
+        }
+        if self.spark(p, k) {
+            return;
+        }
         if self.sound_settings(p, k) {
             return;
         }
@@ -336,14 +369,14 @@ impl State {
         match k {
             "Library" | "Recent" | "Likes" | "Queue" => {
                 self.search += 1;
-                self.display(
+                self.display_shared(
                     p,
                     k,
                     match k {
                         "Library" => self.library.clone(),
-                        "Recent" => self.recent.clone(),
-                        "Likes" => self.likes.clone(),
-                        _ => self.queue.clone(),
+                        "Recent" => Rc::new(self.recent.clone()),
+                        "Likes" => Rc::new(self.likes.clone()),
+                        _ => Rc::new(self.queue.clone()),
                     },
                 );
                 p.set_status(format!("{} tracks", self.items.len()).into());
@@ -375,6 +408,9 @@ impl State {
             }
             "radio" => p.set_radio(!p.get_radio()),
             "sleep" => {
+                if let Some(a) = &self.audio {
+                    a.sink.set_volume(self.vol);
+                }
                 self.timer = if self.timer.is_some() {
                     None
                 } else {
@@ -411,7 +447,10 @@ impl State {
                     .into(),
                 )
             }
-            "next" => self.next(p, false),
+            "next" => {
+                self.skip_vote();
+                self.next(p, false)
+            }
             "prev" => {
                 if !self.queue.is_empty() {
                     self.play(p, (self.index + self.queue.len() - 1) % self.queue.len())
@@ -440,6 +479,8 @@ impl State {
     }
     fn event(&mut self, p: &Player, e: Event) {
         match e {
+            Event::Remote(k, tx) => self.command(p, &k, tx),
+            Event::Beats(id, v) if id == self.serial => self.grid = v,
             Event::Act(k) => self.action(p, &k),
             Event::Query(k, q) => self.query(p, k, q),
             Event::Choose(i) => {
@@ -487,7 +528,7 @@ impl State {
                 }
             },
             Event::Library(tracks) => {
-                self.library = tracks;
+                self.library = Rc::new(tracks);
                 if p.get_page() == "Library" {
                     self.action(p, "Library");
                     if self.items.is_empty() {
@@ -612,7 +653,14 @@ impl State {
         if wide != p.get_wide() {
             p.set_wide(wide);
         }
-        if self.room["mode"] != "Lite" && p.get_playing() && (wide || p.get_focus_mode()) {
+        if self.remote.is_some() && self.room["private"] == true {
+            self.connect(p)
+        }
+        if self.room["mode"] != "Lite"
+            && !p.window().is_minimized()
+            && p.get_playing()
+            && (wide || p.get_focus_mode())
+        {
             let levels = self
                 .meter
                 .levels
@@ -620,10 +668,17 @@ impl State {
                 .map(|a| a.load(std::sync::atomic::Ordering::Relaxed) as f32);
             p.set_levels(ModelRc::new(VecModel::from(levels.to_vec())));
         }
+        if let (Some(end), Some(a)) = (self.timer, &self.audio) {
+            let left = end.saturating_duration_since(Instant::now()).as_secs_f32();
+            if left <= 60. {
+                a.sink.set_volume(self.vol * left / 60.);
+            }
+        }
         if self.timer.is_some_and(|t| Instant::now() >= t) {
             self.timer = None;
             if let Some(a) = &self.audio {
                 a.sink.pause();
+                a.sink.set_volume(self.vol);
                 p.set_playing(false)
             } else if self.pending {
                 self.serial += 1;
@@ -659,7 +714,9 @@ impl State {
         if !a.sink.is_paused() {
             self.record(pos);
         }
-        self.paint(p, pos);
+        if !p.window().is_minimized() || p.get_widget() || self.remote.is_some() {
+            self.paint(p, pos);
+        }
     }
     fn paint(&mut self, p: &Player, pos: f32) {
         if self.total > 0. {
@@ -744,15 +801,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| serde_json::from_slice(&v).ok())
         .unwrap_or(json!({}));
     let mut s = State {
+        remote: None,
+        grid: None,
+        blend_speed: 1.,
         tx: tx.clone(),
         music: innertube::client()?,
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .user_agent("LumaMusic/2.0")
             .build()?,
-        library: vec![],
+        library: Rc::default(),
         queue: vec![],
-        items: vec![],
+        items: Rc::default(),
         likes: db["likes"]
             .as_array_mut()
             .map(std::mem::take)
@@ -871,11 +931,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(windows)]
             desktop.poll(&p, &mut s);
             let target = if !p.get_playing() && !s.pending {
-                150
+                130
             } else if s.room["mode"] == "Lite" || p.window().is_minimized() {
-                100
+                67
+            } else if s.room["mode"] == "Max" {
+                17
             } else {
-                40
+                33
             };
             if target != interval {
                 if let Some(t) = adaptive.upgrade() {
@@ -883,7 +945,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 interval = target;
             }
-            if s.room["mode"] == "Lite" && last_frame.elapsed().as_millis() < 95 {
+            if s.room["mode"] == "Lite" && last_frame.elapsed().as_millis() < 60 {
                 return;
             }
             last_frame = Instant::now();

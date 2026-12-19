@@ -128,7 +128,12 @@ pub async fn prepare(m: Music, t: Value) -> Result<Prepared, String> {
         return decode(File::open(path).map_err(|e| e.to_string())?).await;
     }
     let id = text(&t, "id").trim_start_matches("yt_");
-    let sources = m.audio(id).await?;
+    let mut sources = m.audio(id).await?;
+    if let Some(q) = t["quality"].as_u64() {
+        if let Some(v) = sources.as_array_mut() {
+            v.sort_by_key(|s| s["bitrate"].as_u64().unwrap_or_default().abs_diff(q * 1000))
+        }
+    }
     let mut error = "No compatible AAC stream".to_owned();
     for src in sources
         .as_array()

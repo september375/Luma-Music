@@ -209,6 +209,7 @@ function referencedIds() {
     s.id,
     ...s.queue,
     ...s.recent,
+    ...(s.clips || []).map((v) => v.id),
     ...Object.values(s.book).flatMap((bucket) => Object.keys(bucket)),
     ...s.likes,
     ...s.lists.flatMap((p) => p.ids),
@@ -326,6 +327,7 @@ async function ambience() {
 }
 
 function theme() {
+  document.body.classList.toggle("dock23", s.dock23 !== false);
   ambience().catch(() => {});
   const p = s.pref,
     b = document.body,
@@ -600,6 +602,7 @@ function home() {
   const playlists = s.lists.slice(0, 12).map((t) => card(t, "list:" + t.id));
   return `<div class="home-view"><div class="hero greeting"><h1>${greeting}</h1><div>${btn("import", Plus, "Import music", "Import", "pill")}${btn("nav:1", Compass, "Discover", "Discover", "pill")}</div></div>
  ${(s.pins || []).length ? '<div class="actions">' + s.pins.map((v, i) => pill("xPinOpen:" + i, v.kind == "artist" ? Mic2 : Disc3, v.name)).join("") + "</div>" : ""}
+ ${pulseHome()}
  ${songShelf("recent", "Recently played", recent)}
  ${shelf("moods", "Mixes by mood", landscapes)}
  ${songShelf("liked", "Your favorites", loved)}
@@ -968,6 +971,13 @@ function collectionHead() {
       .map((a, i) => albumCard(a, "release:" + i))
       .join("");
     return (
+      (artwork(arg?.cover || arg?.art || releases[0]?.art)
+        ? '<div class="artist23"><img alt="" src="' +
+          esc(artwork(arg?.cover || arg?.art || releases[0]?.art)) +
+          '"><strong>' +
+          esc(arg?.title || "Artist") +
+          "</strong></div>"
+        : "") +
       (covers ? shelf("records", "Albums & singles", covers) : "") +
       '<div class="actions">' +
       pill("discography", Disc3, "All releases") +
@@ -1220,6 +1230,7 @@ function sampling() {
         delta,
         played < threshold && played + delta >= threshold,
       );
+    if (!privateSession) record23((s.taste ??= {}), s.id, delta);
     played += delta;
     if (now - lastFlush > 60000) {
       lastFlush = now;
@@ -1231,6 +1242,7 @@ function sampling() {
   if (sleepUntil && Date.now() >= sleepUntil) {
     sleepUntil = 0;
     player.pause();
+    player.apply();
     toast("Sleep timer finished");
   }
 }
@@ -1348,6 +1360,10 @@ function extras(field) {
     .join("")}</div>`;
 }
 function setSleep(minutes) {
+  if (!minutes) {
+    fadeFactor = 1;
+    player.apply();
+  }
   clearTimeout(sleepJob);
   sleepUntil = minutes ? Date.now() + minutes * 60000 : 0;
   if (minutes)
@@ -1551,6 +1567,7 @@ player.onPrepare = (t) => {
   if (s.pref.autoLyrics && isMusicId(t?.id)) fetchLyrics(t);
 };
 player.onTrack = (a) => {
+  if (s.side23) drawSide();
   if (window.LumaAudio && sleepUntil) a.send?.("sleep", { until: sleepUntil });
   a.oncontrol = (key) => {
     if (key === "shake") {
@@ -1599,6 +1616,7 @@ function draw() {
               : view === "Listening room"
                 ? studio()
                 : localPage());
+  drawSide();
   if (view === "Home") {
     arrangeHome();
     const box = $("#home-picks");
@@ -1733,6 +1751,7 @@ function savePosition() {
   } catch {}
 }
 function tick() {
+  fadeSleep();
   mobileLine();
   sampling();
   const d =
@@ -2153,6 +2172,7 @@ async function action(code) {
     search.value = [old?.title, old?.artist].filter(Boolean).join(" ");
     return go("Search");
   }
+  if (k.startsWith("v23")) return pulseAction(k.slice(3), a);
   if (k.startsWith("z")) return experience(k, a, p);
   if (k.startsWith("x")) return extended(k, a, p);
   switch (k) {
@@ -2517,6 +2537,8 @@ async function action(code) {
     case "prev":
       return player.step(-1);
     case "next":
+      if (!privateSession && player.time < 30 && player.current)
+        record23((s.taste ??= {}), s.id, 0, true);
       return player.step(1);
     case "stop":
       return player.stop();
@@ -3042,6 +3064,7 @@ async function startApp() {
   if (native)
     setTimeout(() => {
       if (s.pref.updates) releasesCheck(false);
+      if (s.radarAuto && !privateSession) radar(false).catch(() => {});
     }, 12000);
   status();
   theme();
@@ -3227,7 +3250,13 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma Studio</h2><div class="actions">' +
+    '<h2>Luma 2.3</h2><div class="actions">' +
+    act23("Hub", "Open hub") +
+    act23("Studio", "Theme studio") +
+    act23("Cloud", "Library sync") +
+    act23("Radar", "Radar") +
+    act23("Panel", "Queue sidebar") +
+    '</div><h2>Luma Studio</h2><div class="actions">' +
     feature("Transfer", "Luma Transfer") +
     feature("Vault", "Luma Vault") +
     feature("Duplicates", "Find duplicates") +
@@ -3562,6 +3591,7 @@ let party = null;
 function leaveParty() {
   if (party) clearInterval(party.timer);
   party = null;
+  drawSide();
 }
 const artists = () =>
   [
@@ -3571,7 +3601,7 @@ const artists = () =>
         .filter(Boolean),
     ),
   ].slice(0, 12);
-async function syncParty(room, add) {
+async function syncParty(room, add, message) {
   if (room.busy || privateSession || party !== room) return;
   room.busy = true;
   try {
@@ -3585,6 +3615,10 @@ async function syncParty(room, add) {
         id: room.id,
         host: room.host,
         member: room.member,
+        message,
+        activity: room.activity ? track : undefined,
+        handoff: !!room.handoff,
+        takeover: !!room.handoff && room.live && !room.host,
         name: room.name,
         artists: artists(),
         tracks: room.id ? undefined : room.tracks,
@@ -3601,9 +3635,13 @@ async function syncParty(room, add) {
     const data = await response.json();
     if (room !== party) return;
     if (!/^[a-f0-9]{48}$/.test(data.id)) throw Error("Invalid room");
-    if (!room.id) room.host = data.host;
+    if (data.host) room.host = data.host;
+    room.messages = data.messages || [];
     room.id = data.id;
     room.members = data.members;
+    if (dialog.open && $("#messages23"))
+      $("#messages23").innerHTML = chatLines();
+    if (s.side23 && $("#panel23")) drawSide();
     room.tracks = onlineSongs(data.tracks.slice(0, 100));
     for (const t of room.tracks) if (!byId(t.id)) local.set(t.id, t);
     if (room.collab) {
@@ -3669,6 +3707,15 @@ function showParty() {
       tool(
         "Live",
         party.live ? "Stop syncing" : "Sync playback and replace queue",
+      ) +
+      act23("Chat", "Room chat") +
+      act23(
+        "Activity",
+        party.activity ? "Hide my song" : "Show my song in activity",
+      ) +
+      act23(
+        "Handoff",
+        party.handoff ? "Disable auto handoff" : "Enable auto handoff",
       ) +
       feature("Blend", "Luma Blend") +
       feature("Collaborative", "Save collaborative playlist") +
@@ -3805,7 +3852,7 @@ async function social(k, p) {
             toast(e);
           }
         }),
-      2500,
+      1800,
     );
     showParty();
   } catch (e) {
@@ -4114,4 +4161,493 @@ async function experience(k, a, p) {
   theme();
   draw();
 }
+
+import { mix23, record23, releaseMatches, syncOrigin } from "./pulse.js";
+const act23 = (id, name) => pill("v23" + id, null, name);
+function pulseHome() {
+  const buttons = [
+    ["DJ", "Luma DJ"],
+    ["Clips", "Clips"],
+    ["Radar", "Radar"],
+    ["Stats", "Stats"],
+    ["Panel", "Up next"],
+  ];
+  return (
+    '<section class="pulse23">' +
+    act23("Hub", "✦  Hub") +
+    buttons
+      .filter(([key]) => !(s.hidden23 || []).includes(key))
+      .map(([key, name]) => act23(key, name))
+      .join("") +
+    "</section>"
+  );
+}
+function mixTracks(period) {
+  return mix23(
+    [...local.values()].filter(
+      (t) => !isLegacy(t.id) && (!t.kind || t.kind === "Music"),
+    ),
+    s.taste,
+    s.likes,
+    period,
+  );
+}
+function chatLines() {
+  return (
+    (party?.messages || [])
+      .map(
+        (m) =>
+          "<p><strong>" + esc(m.name) + "</strong> " + esc(m.text) + "</p>",
+      )
+      .join("") || "<p>Start the conversation.</p>"
+  );
+}
+function drawSide() {
+  let host = $("#panel23");
+  if (!s.side23 || mini) {
+    host?.remove();
+    document.body.classList.remove("panelOpen");
+    return;
+  }
+  if (!host) {
+    host = document.createElement("section");
+    host.id = "panel23";
+    document.body.append(host);
+  }
+  document.body.classList.add("panelOpen");
+  const y = host.scrollTop;
+  const members = party?.members || [];
+  host.innerHTML =
+    '<div class="actions">' +
+    act23("Panel", "Close") +
+    act23("Save", "Clip here") +
+    "</div><h2>Up next</h2>" +
+    ids(
+      s.queue.slice(
+        Math.max(0, s.queue.indexOf(s.id) + 1),
+        Math.max(0, s.queue.indexOf(s.id) + 1) + 30,
+      ),
+    )
+      .map((t) => btn("v23Queued:" + t.id, Play, t.title, t.title, "song23"))
+      .join("") +
+    "<h2>Activity</h2>" +
+    (members.length
+      ? members
+          .map(
+            (v) =>
+              "<p>" +
+              esc(v.name) +
+              "<br><small>" +
+              esc(v.activity?.title || "In the room") +
+              "</small></p>",
+          )
+          .join("") + act23("Chat", "Room chat")
+      : tool("Party", "Join a room"));
+  host.scrollTop = y;
+}
+let fadeFactor = 1;
+function fadeSleep() {
+  const left = (sleepUntil - Date.now()) / 1000;
+  const ratio = sleepUntil ? Math.max(0, Math.min(1, left / 60)) : 1;
+  if (ratio === fadeFactor || !player.a) return;
+  fadeFactor = ratio;
+  if (player.a.g && player.out) player.out.gain.value = s.volume * ratio;
+  else player.a.volume = s.volume * ratio;
+}
+async function radar(manual) {
+  if (privateSession)
+    throw Error("Exit private listening before checking releases");
+  if (!s.follows.length) {
+    if (manual) toast("Follow artists from the song menu first");
+    return;
+  }
+  if (!native) {
+    if (manual) toast("Release checks require the installed Glass app");
+    return;
+  }
+  const last = s.radarAt || 0;
+  if (!manual && Date.now() - last < 6 * 3600000) return;
+  const known = new Set((s.radar || []).map((t) => t.id));
+  const incoming = [];
+  const start = (s.radarCursor || 0) % s.follows.length;
+  for (let i = 0; i < Math.min(5, s.follows.length); i++) {
+    if (privateSession) return;
+    const name = s.follows[(start + i) % s.follows.length];
+    const results = await browseMusic(
+      { mode: "Albums", q: name, page: "" },
+      new AbortController(),
+    );
+    for (const v of releaseMatches(results.items, name))
+      if (!known.has(v.id)) {
+        incoming.push(v);
+        known.add(v.id);
+      }
+  }
+  if (privateSession) return;
+  s.radar = [...incoming, ...(s.radar || [])].slice(0, 80);
+  s.radarCursor = start + 5;
+  s.radarAt = Date.now();
+  save();
+  if (incoming.length)
+    toast(incoming.length + " newly found releases in Radar");
+  if (manual) pulseAction("Radar");
+}
+async function librarySync23(upload) {
+  const raw = $("#cloud23").value.trim(),
+    url = syncOrigin(raw),
+    id = new URL(raw).hash.slice(1);
+  const pw = $("#cloudpass23").value;
+  $("#cloudpass23").value = "";
+  if (privateSession) throw Error("Exit private listening first");
+  if (!upload && !/^[a-f0-9]{48}$/.test(id))
+    throw Error("Paste the complete sync link");
+  const data = upload
+    ? {
+        blob: await seal(
+          {
+            likes: s.likes.filter(isMusicId),
+            follows: s.follows,
+            lists: s.lists.map((v) => ({
+              name: v.name,
+              ids: v.ids.filter(isMusicId),
+            })),
+            online: onlineSongs(ids([...referencedIds()])),
+          },
+          pw,
+        ),
+      }
+    : { id };
+  if (JSON.stringify(data).length > 1150000)
+    throw Error("Library exceeds the relay’s 1.1 MB limit");
+  const res = await fetch(url + "/library", {
+    method: "POST",
+    redirect: "error",
+    credentials: "omit",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw Error("Sync unavailable or expired");
+  const v = await res.json();
+  if (upload)
+    return popup(
+      '<h2>Sync link · 24 hours</h2><input readonly value="' +
+        esc(url + "/#" + v.id) +
+        '"><p>Open Library sync on the other device. Enter this link and your password.</p>',
+    );
+  const snapshot = await openVault(v.blob, pw);
+  if (
+    !Array.isArray(snapshot.online) ||
+    !Array.isArray(snapshot.likes) ||
+    !Array.isArray(snapshot.follows) ||
+    !Array.isArray(snapshot.lists) ||
+    !snapshot.lists.every(
+      (l) => Array.isArray(l.ids) && typeof l.name === "string",
+    )
+  )
+    throw Error("Invalid snapshot");
+  for (const t of onlineSongs(snapshot.online))
+    if (!byId(t.id)) local.set(t.id, t);
+  s.likes = [...new Set([...s.likes, ...snapshot.likes.filter(byId)])];
+  s.follows = [
+    ...new Set([
+      ...s.follows,
+      ...snapshot.follows.filter((x) => typeof x === "string"),
+    ]),
+  ];
+  for (const list of snapshot.lists) {
+    const songIds = list.ids.filter(byId);
+    if (
+      !s.lists.some(
+        (v) =>
+          v.name === list.name &&
+          JSON.stringify(v.ids) === JSON.stringify(songIds),
+      )
+    )
+      s.lists.push({
+        name: list.name.slice(0, 150),
+        ids: songIds,
+        id: crypto.randomUUID(),
+      });
+  }
+  save();
+  go("Playlists");
+}
+async function pulseAction(k, a) {
+  if (k === "Queued" && s.queue.includes(a)) return player.play(a);
+  switch (k) {
+    case "Hub":
+      return popup(
+        "<h2>Luma Hub</h2><p>Made from your library, listening time and skips.</p>" +
+          [
+            ["DJ", "Play Luma DJ"],
+            ["Mix:daily", "Daily mix"],
+            ["Mix:week", "Weekly rotation"],
+            ["Mix:month", "Monthly rotation"],
+            ["Mix:deep", "Deep cuts"],
+            ["Save", "Save a clip"],
+            ["Clips", "My clips"],
+            ["Stats", "Stats & memories"],
+            ["Radar", "Release radar"],
+            ["Studio", "Theme studio"],
+            ["Widgets", "Customize Home"],
+            ["Panel", "Queue & activity"],
+            ["Cloud", "Library sync"],
+          ]
+            .map((v) => act23(...v))
+            .join("") +
+          tool("Party", "Listening party") +
+          tool("Friends", "Luma Identity"),
+      );
+    case "DJ":
+    case "Mix": {
+      const tracks = mixTracks(a || "daily");
+      if (!tracks.length) return toast("Add music to your library first");
+      const order = tracks.map((t) => t.id);
+      if (k === "DJ") {
+        s.queue = order;
+        s.random = false;
+        s.repeat = 0;
+        s.pref.radio = true;
+        save();
+        return player.play(order[0]);
+      }
+      s.lists.unshift({
+        id: crypto.randomUUID(),
+        name: "Luma · " + a + " · " + new Date().toLocaleDateString(),
+        ids: order,
+      });
+      save();
+      return go("Mix", s.lists[0].id);
+    }
+    case "Panel":
+      s.side23 = !s.side23;
+      drawSide();
+      save();
+      return;
+    case "Save":
+      if (!player.current) return toast("Play a song first");
+      s.clips = [
+        { id: s.id, at: Math.floor(player.time) },
+        ...(s.clips || []),
+      ].slice(0, 200);
+      save();
+      return toast("Saved at " + clock(player.time));
+    case "Clips":
+      return popup(
+        "<h2>Clips</h2>" +
+          ((s.clips || [])
+            .map((v, i) =>
+              byId(v.id)
+                ? act23("Jump:" + i, clock(v.at) + " · " + byId(v.id).title)
+                : "",
+            )
+            .join("") || "Save a moment while playing music."),
+      );
+    case "Jump": {
+      const v = s.clips[+a];
+      return player.play(v.id, v.at);
+    }
+    case "Stats": {
+      const total = summary(s.book, "", byId);
+      return popup(
+        "<h2>Stats & memories</h2><p>" +
+          Math.floor(total.seconds / 60) +
+          " min · " +
+          total.plays +
+          " plays · " +
+          total.artists.length +
+          " artists</p>" +
+          total.artists
+            .slice(0, 5)
+            .map((v, i) => "<p>" + (i + 1) + "  " + esc(v) + "</p>")
+            .join("") +
+          Object.keys(s.book)
+            .reverse()
+            .map((y) =>
+              act23(
+                "Memory:" + y,
+                y +
+                  " · " +
+                  Math.floor(summary(s.book, y, byId).seconds / 60) +
+                  " min",
+              ),
+            )
+            .join("") +
+          act23("ClearArt", "Release cached artwork"),
+      );
+    }
+    case "Memory": {
+      const tracks = summary(s.book, a, byId).tracks;
+      if (!tracks.length) return toast("Tracks unavailable");
+      s.queue = tracks.map((t) => t.id);
+      return player.play(s.queue[0]);
+    }
+    case "ClearArt":
+      for (const task of urls.values())
+        Promise.resolve(task)
+          .then((v) => {
+            if (v?.startsWith("blob:")) URL.revokeObjectURL(v);
+          })
+          .catch(() => {});
+      urls.clear();
+      pagesCache.clear();
+      draw();
+      return;
+    case "Widgets":
+      return popup(
+        "<h2>Home shortcuts</h2>" +
+          ["DJ", "Clips", "Radar", "Stats", "Panel"]
+            .map((v) =>
+              act23(
+                "Widget:" + v,
+                ((s.hidden23 || []).includes(v) ? "Show " : "Hide ") + v,
+              ),
+            )
+            .join(""),
+      );
+    case "Widget":
+      s.hidden23 = (s.hidden23 || []).includes(a)
+        ? s.hidden23.filter((v) => v !== a)
+        : [...(s.hidden23 || []), a];
+      save();
+      draw();
+      return pulseAction("Widgets");
+    case "Radar":
+      return popup(
+        "<h2>Release radar</h2><p>Checks up to five followed artists at a time for recent albums and singles. Optional launch checks show in-app alerts.</p>" +
+          act23("Scan", "Check now") +
+          act23(
+            "Auto",
+            s.radarAuto ? "Disable launch checks" : "Check on launch",
+          ) +
+          (s.radar || [])
+            .map((v, i) => act23("Album:" + i, v.title + " · " + v.artist))
+            .join(""),
+      );
+    case "Scan":
+      return radar(true);
+    case "Auto":
+      s.radarAuto = !s.radarAuto;
+      save();
+      return pulseAction("Radar");
+    case "Album":
+      return go("Release", s.radar[+a]);
+    case "Studio": {
+      popup(
+        '<h2>Theme studio</h2><div id="swatch23">Luma • Now playing</div><label>Accent<input id="accent23" type="color" value="' +
+          esc(s.pref.accent) +
+          '"></label><label>Opacity<input id="opacity23" type="range" min="20" max="95" value="' +
+          s.pref.glass +
+          '"></label><label>Blur<input id="blur23" type="range" min="0" max="46" value="' +
+          s.pref.blur +
+          '"></label>' +
+          act23("Theme", "Apply glass") +
+          act23("Dock", s.dock23 === false ? "Float dock" : "Classic dock") +
+          tool("Theme", "Export theme"),
+      );
+      const paint = () => {
+        const sw = $("#swatch23");
+        sw.style.background =
+          "linear-gradient(120deg," + $("#accent23").value + ",#1a1526)";
+        sw.style.opacity = $("#opacity23").value / 100;
+        sw.style.boxShadow =
+          "0 6px " + $("#blur23").value + "px " + $("#accent23").value + "66";
+      };
+      for (const n of all("dialog input")) n.oninput = paint;
+      paint();
+      return;
+    }
+    case "Dock":
+      s.dock23 = s.dock23 === false;
+      break;
+    case "Theme":
+      Object.assign(s.pref, {
+        theme: "Glass",
+        auto: false,
+        accent: $("#accent23").value,
+        glass: +$("#opacity23").value,
+        blur: +$("#blur23").value,
+      });
+      break;
+    case "Cloud":
+      return popup(
+        '<h2>Library sync</h2><p>Use your own HTTPS relay to send a password-encrypted snapshot of online playlist membership, titles, likes and follows for 24 hours. Opening a link merges these into this device. Vault, local media and listening data stay here.</p><input id="cloud23" placeholder="Relay origin or sync link"><input type="password" id="cloudpass23" placeholder="10+ character password" autocomplete="off">' +
+          act23("Upload", "Create sync link") +
+          act23("Merge", "Open link and merge"),
+      );
+    case "Upload":
+    case "Merge":
+      return librarySync23(k === "Upload");
+    case "Chat":
+      if (!party) return;
+      return popup(
+        '<h2>Room chat</h2><p>Everyone with the invitation can read messages. Nicknames are unverified.</p><div id="messages23">' +
+          chatLines() +
+          '</div><input id="message23" maxlength="300" placeholder="Write a message">' +
+          act23("Post", "Send") +
+          tool("Party", "Room"),
+      );
+    case "Post":
+      if (party) {
+        const msg = $("#message23").value.trim();
+        if (party.busy) {
+          pulseAction("Chat");
+          $("#message23").value = msg;
+          return toast("Syncing, tap Send again");
+        }
+        if (msg) await syncParty(party, null, msg);
+        return pulseAction("Chat");
+      }
+      return;
+    case "Activity":
+      if (party) {
+        party.activity = !party.activity;
+        showParty();
+      }
+      return;
+    case "Handoff":
+      if (party) {
+        party.handoff = !party.handoff;
+        showParty();
+        toast(
+          "Enable sync on both devices. With handoff on, a synced guest can take over 15 seconds after host disconnects.",
+        );
+      }
+      return;
+  }
+  theme();
+  draw();
+  save();
+}
+let swipe23 = null;
+article.addEventListener(
+  "touchstart",
+  (e) => {
+    if (e.touches.length === 1 && e.target.closest(".row"))
+      swipe23 = e.touches[0];
+    else swipe23 = null;
+  },
+  { passive: true },
+);
+article.addEventListener(
+  "touchend",
+  (e) => {
+    if (!swipe23) return;
+    const t = e.changedTouches[0],
+      start = swipe23;
+    swipe23 = null;
+    const id = e.target.closest(".row")?.dataset.id;
+    if (
+      !id ||
+      !byId(id) ||
+      !t ||
+      Math.abs(t.clientY - start.clientY) > 30 ||
+      Math.abs(t.clientX - start.clientX) < 95
+    )
+      return;
+    run((t.clientX > start.clientX ? "after:" : "like:") + id);
+  },
+  { passive: true },
+);
 startApp();

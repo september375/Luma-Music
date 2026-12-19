@@ -86,12 +86,12 @@ impl State {
         p.set_vinyl(r["vinyl"] == true);
         p.set_atmosphere(r["mode"] == "Max" || r["atmosphere"] == true && r["mode"] != "Lite");
     }
-    fn pool(&self) -> Tracks {
+    pub fn pool(&self) -> Tracks {
         let mut seen = std::collections::HashSet::new();
         self.likes
             .iter()
             .chain(&self.recent)
-            .chain(&self.library)
+            .chain(self.library.iter())
             .chain(
                 self.room["months"]
                     .as_object()
@@ -494,6 +494,10 @@ impl State {
                 let name = &k[6..];
                 let mut v = json!({"likes":self.likes,"recent":self.recent});
                 for key in [
+                    "sealed",
+                    "hours",
+                    "skips",
+                    "clips",
                     "months",
                     "days",
                     "lists",

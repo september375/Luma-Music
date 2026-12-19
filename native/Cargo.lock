@@ -2918,7 +2918,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "luma-native"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "cpal",
  "dirs",
@@ -2926,8 +2926,10 @@ dependencies = [
  "global-hotkey",
  "image",
  "lofty",
+ "qrcode",
  "regex",
  "reqwest",
+ "ring",
  "rodio",
  "rustypipe",
  "serde_json",
@@ -4050,6 +4052,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4540,7 +4548,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

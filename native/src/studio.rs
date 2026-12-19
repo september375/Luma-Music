@@ -5,7 +5,8 @@ impl State {
         self.room["speed"].as_i64().unwrap_or(100).clamp(50, 200) as f32 / 100.
     }
     pub fn apply_studio(&self, p: &Player) {
-        let speed = self.speed();
+        self.new_controls(p);
+        let speed = self.speed() * self.blend_speed;
         let shift = 2f32.powf(self.room["pitch"].as_i64().unwrap_or_default() as f32 / 12.) / speed;
         self.meter.shift.store(shift.to_bits(), Relaxed);
         self.meter
@@ -42,6 +43,11 @@ impl State {
             }
             "Mixer" => {
                 let mut rows = vec![];
+                rows.push(row(
+                    "MixLab",
+                    "Sound lab",
+                    "Automix · spatial · presets".into(),
+                ));
                 for (key, title, default) in [
                     ("speed", "Speed · 50–200%", 100),
                     ("pitch", "Pitch · ±12 semitones", 0),
@@ -108,6 +114,7 @@ impl State {
         self.sound_settings(p, "Mixer")
     }
     pub fn transition(&mut self, p: &Player) {
+        let base_speed = self.speed();
         let Some(a) = self.audio.as_mut() else { return };
         if let Some((old, d)) = &self.fading {
             if a.sink.is_paused() {
@@ -116,11 +123,29 @@ impl State {
                 old.play()
             }
             let f = (a.sink.get_pos().as_secs_f32() / d).min(1.);
+            if f > 0.75 && self.blend_speed != 1. {
+                let rate = base_speed * (1. + (self.blend_speed - 1.) * (1. - f) * 4.);
+                a.sink.set_speed(rate);
+                self.meter.shift.store(
+                    (2f32.powf(self.room["pitch"].as_i64().unwrap_or_default() as f32 / 12.)
+                        / rate)
+                        .to_bits(),
+                    Relaxed,
+                );
+            }
             old.set_volume(self.vol * (1. - f));
             a.sink.set_volume(self.vol * f);
             if f >= 1. || old.empty() {
                 a.sink.set_volume(self.vol);
                 self.fading = None;
+                self.blend_speed = 1.;
+                a.sink.set_speed(base_speed);
+                self.meter.shift.store(
+                    (2f32.powf(self.room["pitch"].as_i64().unwrap_or_default() as f32 / 12.)
+                        / base_speed)
+                        .to_bits(),
+                    Relaxed,
+                );
             }
         }
         let mut advance = None;
@@ -142,7 +167,20 @@ impl State {
             if !self.warming && left <= 24. {
                 self.warming = true;
                 let m = self.music.clone();
-                let t = self.queue[self.index + 1].clone();
+                let mut t = self.queue[self.index + 1].clone();
+                t["quality"] = self.room["quality"].clone();
+                if self.room["automix"] == true {
+                    if let (Some(a), Some(b)) =
+                        (self.queue[self.index]["path"].as_str(), t["path"].as_str())
+                    {
+                        let (a, b) = (a.to_owned(), b.to_owned());
+                        let tx = self.tx.clone();
+                        let id = self.serial;
+                        self.jobs.push(tokio::task::spawn_blocking(move || {
+                            let _ = tx.send(Event::Beats(id, beats::pair(&a, &b)));
+                        }));
+                    }
+                }
                 let tx = self.tx.clone();
                 let id = self.serial;
                 self.jobs.push(tokio::spawn(async move {
@@ -151,13 +189,29 @@ impl State {
                     }
                 }));
             }
-            let fade = (self.room["fade"].as_i64().unwrap_or_default() as f32).min(self.total / 2.);
+            let auto = self.room["automix"] == true;
+            let mut fade =
+                (self.room["fade"].as_i64().unwrap_or_default() as f32).min(self.total / 2.);
+            if auto {
+                fade = fade.max(5.).min(self.total / 2.);
+            }
+            let mut ratio = 1.;
+            if auto && left <= fade && left > 1. && self.warm.is_some() {
+                if let Some(pair) = self.grid {
+                    let (r, wait) = beats::alignment(pair, a.sink.get_pos().as_secs_f32());
+                    if wait > 0.075 && pair.0 .0 - wait > 0.04 && left > fade - 1.0 {
+                        return;
+                    }
+                    ratio = r;
+                }
+            }
             if left <= fade.max(0.65) {
                 if let Some(d) = self.warm.take() {
                     let info = (d.duration, d.rate);
                     if fade > 0. && left > 0.05 && d.duration > left {
                         if let Ok(next) = rodio::Sink::try_new(&a.handle) {
-                            next.set_speed(a.sink.speed());
+                            self.blend_speed = ratio;
+                            next.set_speed(base_speed * ratio);
                             next.set_volume(0.);
                             d.append(&next, self.meter.clone());
                             self.fading = Some((std::mem::replace(&mut a.sink, next), left));
