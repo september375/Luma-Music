@@ -25,6 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::task::JoinHandle;
+const ART_PX: u32 = 448;
 type Tracks = Vec<Value>;
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
@@ -113,14 +114,15 @@ struct State {
 }
 struct Rows(Rc<Tracks>);
 impl slint::Model for Rows {
-    type Data = slint::SharedString;
+    type Data = LibraryEntry;
     fn row_count(&self) -> usize {
         self.0.len()
     }
     fn row_data(&self, i: usize) -> Option<Self::Data> {
-        self.0
-            .get(i)
-            .map(|t| format!("{}   ·   {}", text(t, "title"), text(t, "artist")).into())
+        self.0.get(i).map(|t| LibraryEntry {
+            title: text(t, "title").into(),
+            artist: text(t, "artist").into(),
+        })
     }
     fn model_tracker(&self) -> &dyn slint::ModelTracker {
         &()
@@ -277,7 +279,7 @@ impl State {
                 {
                     let _ = tx.send(Event::Art(
                         id,
-                        img.thumbnail_exact(120, 120).to_rgb8().into_raw(),
+                        img.thumbnail_exact(ART_PX, ART_PX).to_rgb8().into_raw(),
                     ));
                 }
             }));
@@ -313,7 +315,7 @@ impl State {
                 {
                     let _ = tx.send(Event::Art(
                         id,
-                        pic.thumbnail_exact(120, 120).to_rgb8().into_raw(),
+                        pic.thumbnail_exact(ART_PX, ART_PX).to_rgb8().into_raw(),
                     ));
                 }
             }));
@@ -605,9 +607,9 @@ impl State {
                         rgb[n] += chunk[n] as u32;
                     }
                 }
-                let [r, g, b] = rgb.map(|x| (x / 14400) as u8);
+                let [r, g, b] = rgb.map(|x| (x / (ART_PX * ART_PX)) as u8);
                 p.set_palette(slint::Color::from_rgb_u8(r, g, b));
-                if let Some(img) = image::RgbImage::from_raw(120, 120, bytes.clone()) {
+                if let Some(img) = image::RgbImage::from_raw(ART_PX, ART_PX, bytes.clone()) {
                     let haze =
                         image::imageops::resize(&img, 8, 8, image::imageops::FilterType::Triangle);
                     let blur = image::imageops::resize(
@@ -626,7 +628,7 @@ impl State {
                 p.set_art(slint::Image::from_rgb8(slint::SharedPixelBuffer::<
                     slint::Rgb8Pixel,
                 >::clone_from_slice(
-                    &bytes, 120, 120
+                    &bytes, ART_PX, ART_PX
                 )))
             }
             Event::Seek(v) => {
@@ -650,6 +652,14 @@ impl State {
     }
     fn tick(&mut self, p: &Player) {
         let wide = p.window().size().width as f32 > 700. * p.window().scale_factor();
+        let space = p.window().size().width as f32 / p.window().scale_factor();
+        let short = (p.window().size().height as f32) < 555. * p.window().scale_factor();
+        if p.get_space() != space {
+            p.set_space(space);
+        }
+        if p.get_short_window() != short {
+            p.set_short_window(short);
+        }
         if wide != p.get_wide() {
             p.set_wide(wide);
         }

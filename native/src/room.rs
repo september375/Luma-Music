@@ -73,7 +73,7 @@ impl State {
             "More" => {
                 title = "Listening room".into();
                 for (key, name, hint) in [
-                    ("Spark", "Luma 2.3", "DJ · Connect · Clips · Stats"),
+                    ("Spark", "Luma 2.4", "DJ · Connect · Clips · Stats"),
                     ("Mixes", "Discover", "Daily mix · Flow · Match"),
                     ("Studio", "Sound studio", "Devices · balance · A–B"),
                     ("Desk", "Desktop", "Game mode · vinyl · widget"),

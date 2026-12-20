@@ -1,3 +1,4 @@
+import { installDock } from "./dock.js";
 import {
   presets,
   month,
@@ -22,6 +23,10 @@ import { artwork, browseMusic, isMusicId, isLegacy } from "./innertube.js";
 import { rank, normalize } from "./search.js";
 import { onBackButtonPress, exit } from "@tauri-apps/api/app";
 import {
+  FastForward,
+  Rewind,
+  Radio,
+  Star,
   House,
   Compass,
   Search,
@@ -258,12 +263,7 @@ const player = new Player(
     save();
     bar();
     theme();
-    if (
-      ["Now Playing", "Recently Played", "Lyrics", "Playback Queue"].includes(
-        view,
-      )
-    )
-      draw();
+    if (["Recently Played", "Lyrics", "Playback Queue"].includes(view)) draw();
     else highlight();
   },
   tick,
@@ -307,6 +307,7 @@ async function ambience() {
   lastCover = key;
   const style = $("#aura").style;
   style.removeProperty("--ambience");
+  $("#deck").style.removeProperty("--wash");
   if (!key) return;
   const blob = await media(key + ":144");
   if (!blob || lastCover !== key) return;
@@ -320,7 +321,9 @@ async function ambience() {
     const ctx = c.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(img, 0, 0, 4, 4);
-    style.setProperty("--ambience", "url(" + c.toDataURL() + ")");
+    const wash = "url(" + c.toDataURL() + ")";
+    style.setProperty("--ambience", wash);
+    $("#deck").style.setProperty("--wash", wash);
   } finally {
     URL.revokeObjectURL(img.src);
   }
@@ -343,6 +346,11 @@ function theme() {
   r.setProperty("--speed", p.fast ? "0s" : p.motion * 2.5 + "ms");
   document.documentElement.style.fontSize = p.scale * 0.15 + "px";
 }
+let dock;
+const tabs24 = [0, 1, 3, 10, 2];
+function deckTrack() {
+  return player.current || byId(s.queue[0]) || s.tracks[0];
+}
 function navigation() {
   const at = pages.indexOf(view);
   const existing = $(".links");
@@ -351,19 +359,38 @@ function navigation() {
   if (!existing) {
     $("aside").innerHTML =
       `<div class="brand"><img src="logo.svg"><strong>Luma Music</strong>${btn("collapse", PanelLeft, "Toggle sidebar")}</div><div class="links" style="--at:${at};--show:${at < 0 ? 0 : 1}">${pages.map((_, i) => link(i)).join("")}</div>`;
-    $("nav").innerHTML = [0, 1, 2, 3, 10].map(link).join("");
+    $("nav").innerHTML =
+      '<span class="lens" aria-hidden="true"></span>' +
+      tabs24.map(link).join("");
+    dock = installDock({
+      nav: $("nav"),
+      bar: $("footer"),
+      sheet: $("#deck"),
+      track: deckTrack,
+      render: now,
+      run,
+      motion: () => (s.pref.fast ? 0 : Math.min(400, s.pref.motion * 3.3)),
+      refresh() {
+        watch($("#deck"));
+        tick();
+        spectrum();
+        lyricClock();
+      },
+    });
   } else {
     existing.style.setProperty("--at", at);
     existing.style.setProperty("--show", at < 0 ? 0 : 1);
     for (const b of all("nav button,.links button"))
       b.classList.toggle("selected", b.dataset.do === "nav:" + at);
   }
+  dock.select(tabs24.indexOf(at));
   $("#back").innerHTML = historyStack.length
     ? btn("back", ChevronLeft, "Back")
     : icon(AudioLines);
   $("#add").innerHTML = btn("import", Plus, "Import audio", "", "primary");
 }
 function go(v, a = "", push = true) {
+  dock?.close(true);
   theatre(false);
   if (push && (view !== v || arg !== a))
     historyStack.push([view, arg, search.value, mode]);
@@ -406,6 +433,7 @@ function go(v, a = "", push = true) {
 function back() {
   if (document.body.classList.contains("immersive")) return theatre(false);
   if (dialog.open) return dialog.close();
+  if (dock?.open) return dock.close();
   const [v, a, q, m] = historyStack.pop() || ["Home", "", "", "Music"];
   mode = m;
   search.value = q;
@@ -600,14 +628,21 @@ function home() {
     loved = ids(s.likes.slice(-14).reverse());
   const start = Math.max(0, s.queue.indexOf(s.id) + 1);
   const playlists = s.lists.slice(0, 12).map((t) => card(t, "list:" + t.id));
+  const spotlight = recent.find((t) => !isLegacy(t.id)) || s.tracks[0];
+  const feature24 = spotlight
+    ? `<button class="spotlight" data-do="play:${esc(spotlight.id)}">
+  ${art(spotlight, true)}<span class="spot-copy"><small>${recent[0] ? "Listen again" : "From your library"}</small>${label(spotlight)}</span><span class="spot-play">${icon(Play)}</span></button>`
+    : "";
   return `<div class="home-view"><div class="hero greeting"><h1>${greeting}</h1><div>${btn("import", Plus, "Import music", "Import", "pill")}${btn("nav:1", Compass, "Discover", "Discover", "pill")}</div></div>
  ${(s.pins || []).length ? '<div class="actions">' + s.pins.map((v, i) => pill("xPinOpen:" + i, v.kind == "artist" ? Mic2 : Disc3, v.name)).join("") + "</div>" : ""}
+ ${feature24}
  ${pulseHome()}
- ${songShelf("recent", "Recently played", recent)}
+ ${songShelf("recent", "Recently played", recent.length === 1 && s.tracks.length > 1 ? [] : recent)}
+ ${recent.length < 2 ? songShelf("fresh", "Recently added", s.tracks.slice(-14).reverse()) : ""}
  ${shelf("moods", "Mixes by mood", landscapes)}
  ${songShelf("liked", "Your favorites", loved)}
  ${playlists.length ? shelf("lists", "Your playlists", playlists.join("")) : ""}
- ${songShelf("new", "Recently added", s.tracks.slice(-14).reverse())}
+ ${recent.length >= 2 ? songShelf("new", "Recently added", s.tracks.slice(-14).reverse()) : ""}
  ${songShelf("next", "Up next", ids(s.queue.slice(start, start + 14)))}
  <div id="home-picks"></div>
  ${!recent.length && !s.tracks.length ? "<h2>Quick access</h2>" + shortcuts([3, 6, 7]) : ""}</div>`;
@@ -1477,10 +1512,12 @@ function showWords(time) {
 }
 function lyricClock() {
   cancelAnimationFrame(karaokeFrame);
-  if (view !== "Lyrics" || document.hidden || !player.playing) return;
+  if (view !== "Lyrics" || document.hidden || !player.playing || dock?.open)
+    return;
   let last = -100;
   function frame(now) {
-    if (view !== "Lyrics" || document.hidden || !player.playing) return;
+    if (view !== "Lyrics" || document.hidden || !player.playing || dock?.open)
+      return;
     if (now - last >= (s.pref.fast ? 80 : 32)) {
       showWords(player.a?.lyricTime ?? player.time);
       last = now;
@@ -1577,10 +1614,7 @@ player.onTrack = (a) => {
   };
 };
 function draw() {
-  document.body.classList.toggle(
-    "cinema22",
-    view === "Now Playing" || view === "Lyrics",
-  );
+  document.body.classList.toggle("cinema22", view === "Lyrics");
   clearTimeout(homeTimer);
   homeRows.clear();
   collection = [];
@@ -1593,7 +1627,7 @@ function draw() {
         ? arg
         : view;
   article.innerHTML =
-    (["Now Playing", "Home"].includes(view)
+    (view === "Home" || view === "Lyrics"
       ? ""
       : "<h1>" + esc(title) + "</h1>") +
     (view === "Home"
@@ -1609,13 +1643,11 @@ function draw() {
         ? online()
         : view === "Settings"
           ? settings()
-          : view === "Now Playing"
-            ? now()
-            : view === "Lyrics"
-              ? lyrics()
-              : view === "Listening room"
-                ? studio()
-                : localPage());
+          : view === "Lyrics"
+            ? lyrics()
+            : view === "Listening room"
+              ? studio()
+              : localPage());
   drawSide();
   if (view === "Home") {
     arrangeHome();
@@ -1646,11 +1678,11 @@ function highlight() {
   );
 }
 
-function controls() {
+function controls(big = false) {
   return (
     '<div class="controls">' +
     btn("random", Shuffle, "Shuffle", "", "extra " + (s.random ? "on" : "")) +
-    btn("prev", SkipBack, "Previous") +
+    btn("prev", big ? Rewind : SkipBack, "Previous") +
     btn(
       "toggle",
       player.playing ? Pause : Play,
@@ -1658,7 +1690,7 @@ function controls() {
       "",
       "round",
     ) +
-    btn("next", SkipForward, "Next") +
+    btn("next", big ? FastForward : SkipForward, "Next") +
     btn(
       "repeat",
       s.repeat === 2 ? Repeat1 : Repeat,
@@ -1689,8 +1721,10 @@ function bar() {
   presence();
   const t = player.current || byId(s.queue[0]) || s.tracks[0];
   const footer = $("footer");
+  dock?.update();
+  footer.classList.toggle("loaded", !!t);
   const markup = t
-    ? `<button class="summary" data-do="now">${art(t)}${label(t)}</button>${like(t.id)}<div class="center">${controls()}${progress()}</div><div class="tools">${volume() + btn("nav:9", ListEnd, "Playback queue") + btn("now", Expand, "Now playing") + btn("mini", mini ? Maximize2 : Minimize2, mini ? "Restore" : "Mini player")}</div>`
+    ? `<button class="summary" data-do="now">${art(t)}${label(t)}</button>${like(t.id)}<div class="center">${controls()}${progress()}</div><i class="micro"></i><div class="tools">${volume() + btn("nav:9", ListEnd, "Playback queue") + btn("now", Expand, "Now playing") + btn("mini", mini ? Maximize2 : Minimize2, mini ? "Restore" : "Mini player")}</div>`
     : '<div class="summary">' +
       art() +
       "<b>Luma Music</b></div>" +
@@ -1703,18 +1737,43 @@ function bar() {
   tick();
 }
 function now() {
-  const t = player.current || byId(s.queue[0]) || s.tracks[0];
-  return !t
-    ? empty("Choose music", "Import your first track.", add)
-    : `<section class="now">${art(t, true)}<div><small>NOW PLAYING</small><h2>${esc(t.title)}</h2><p>${esc(t.artist)}</p>${s.pref.visual && player.a?.g && !s.pref.fast ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}${progress() + controls() + volume()}<div class="actions">${like(t.id) + btn("stop", Square, "Stop") + btn("lyrics", AudioLines, "Lyrics") + btn("nav:9", ListEnd, "Playback queue") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("timer", Disc3, "Sleep timer") + pill("focus", Expand, "Theatre") + btn("connect", AudioLines, "Luma Connect") + btn("menu:" + t.id, Ellipsis, "Track options")}</div></div></section>`;
+  const t = deckTrack();
+  if (!t) return "";
+  const loved = s.likes.includes(t.id);
+  return `<div class="deck-art">${art(t, true)}</div>
+  <button class="grip" data-do="now" aria-label="Minimize player"><i></i><span>${isMusicId(t.id) ? "YouTube Music" : "From your library"}</span></button>
+  <section class="deck-info">
+  <div class="deck-title">${label(t)}${btn("like:" + t.id, Star, loved ? "Unlike" : "Like", "", loved ? "starred" : "")}${btn("menu:" + t.id, Ellipsis, "Track options")}</div>
+  ${s.pref.visual && player.a?.g && !s.pref.fast ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}
+  <button data-do="lyrics" class="verse"><span>Lyrics</span>${icon(ChevronRight)}</button>
+  ${progress() + controls(true) + volume()}
+  <div class="deck-tools">${btn("lyrics", AudioLines, "Lyrics") + btn("nav:9", ListEnd, "Playback queue") + btn("timer", Disc3, "Sleep timer") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("focus", Expand, "Theatre") + btn("connect", Radio, "Luma Connect") + btn("stop", Square, "Stop")}</div>
+  </section>`;
+}
+function paintDeck(time, d) {
+  const micro = $("footer .micro");
+  const pct = d ? Math.min(1, Math.max(0, time / d)) : 0;
+  if (micro) micro.style.transform = "scaleX(" + pct + ")";
+  const verse = $("#deck .verse span");
+  if (!verse) return;
+  const lines = player.current?.lines || [];
+  let low = 0,
+    high = lines.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (lines[mid].t <= time - s.pref.lyricShift / 1000) low = mid + 1;
+    else high = mid;
+  }
+  const line = lines[low - 1]?.text || "Lyrics";
+  if (verse.textContent !== line) verse.textContent = line;
+  $("#deck .seek").style.setProperty("--played", pct * 100 + "%");
 }
 function lyrics() {
   const t = player.current;
   return !t
     ? empty("Play a song", "Start playback to attach lyrics.")
-    : '<div class="actions lyric-tools">' +
+    : `<div class="lyric-tools"><button class="summary" data-do="now">${art(t)}${label(t)}</button>` +
         btn("focus", Expand, "Toggle fullscreen lyrics") +
-        btn("now", Music2, "Now playing") +
         btn("toggle", player.playing ? Pause : Play, "Play or pause") +
         (native ? pill("lookup", Search, "Find on LRCLIB") : "") +
         pill("lrc", Import, "Load LRC file") +
@@ -1761,15 +1820,20 @@ function tick() {
     0;
   if (document.hidden) return;
   const time = player.time;
+  paintDeck(time, d);
   for (const node of all(".elapsed"))
     if (node.textContent !== clock(time)) node.textContent = clock(time);
-  for (const node of all(".duration"))
-    if (node.textContent !== clock(d)) node.textContent = clock(d);
+  for (const node of all(".duration")) {
+    const value = node.closest("#deck")
+      ? "−" + clock(Math.max(0, d - time))
+      : clock(d);
+    if (node.textContent !== value) node.textContent = value;
+  }
   for (const el of all(".seek")) {
     if (el.max !== String(d)) el.max = d;
     el.value = time;
   }
-  if (view === "Lyrics") showWords(player.a?.lyricTime ?? time);
+  if (view === "Lyrics" && !dock?.open) showWords(player.a?.lyricTime ?? time);
   if (player.playing && Date.now() - checkpoint > 10000) {
     checkpoint = Date.now();
     savePosition();
@@ -2550,7 +2614,7 @@ async function action(code) {
       break;
     case "now":
       if (mini) await action("mini");
-      return view === "Now Playing" ? back() : go("Now Playing");
+      return dock.toggle();
     case "lyrics":
       if (s.pref.autoLyrics && isMusicId(s.id)) fetchLyrics();
       return go("Lyrics");
@@ -2895,6 +2959,13 @@ document.onkeydown = (e) => {
     );
     return;
   }
+  if (
+    e.code === "Space" &&
+    e.target.closest("button:focus-visible") &&
+    dock?.open &&
+    !e.target.closest(".grip")
+  )
+    return;
   if (dialog.open || e.target.matches("input,textarea")) return;
   if (e.key === "Escape") return back();
   if (
@@ -2909,44 +2980,6 @@ document.onkeydown = (e) => {
     );
   }
 };
-// Never block scrolling or hold a Touch (and its detached target) across views.
-let swipe;
-article.addEventListener(
-  "touchstart",
-  (e) => {
-    swipe = null;
-    if (
-      view !== "Now Playing" ||
-      e.touches.length !== 1 ||
-      e.target.closest("input")
-    )
-      return;
-    const { clientX, clientY, identifier } = e.touches[0];
-    swipe = { clientX, clientY, identifier };
-  },
-  { passive: true },
-);
-article.addEventListener(
-  "touchcancel",
-  () => {
-    swipe = null;
-  },
-  { passive: true },
-);
-article.addEventListener(
-  "touchend",
-  (e) => {
-    const start = swipe;
-    swipe = null;
-    if (!start || view !== "Now Playing") return;
-    const end = e.changedTouches[0];
-    if (!end || end.identifier !== start.identifier) return;
-    const x = end.clientX - start.clientX,
-      y = end.clientY - start.clientY;
-    if (Math.abs(x) > 80 && Math.abs(y) < 50) run(x < 0 ? "next" : "prev");
-  },
-  { passive: true },
-);
 function status() {
   $("#status").textContent = navigator.onLine ? "Online" : "Offline";
 }
@@ -3072,43 +3105,12 @@ async function startApp() {
   draw();
   bar();
 }
-let gesture;
-document.addEventListener(
-  "touchcancel",
-  () => {
-    gesture = null;
-  },
-  { passive: true },
-);
-document.addEventListener(
-  "touchstart",
-  (e) => {
-    gesture =
-      e.touches.length === 1 && e.target.closest("footer .summary")
-        ? e.touches[0]
-        : null;
-  },
-  { passive: true },
-);
-document.addEventListener(
-  "touchend",
-  (e) => {
-    if (!gesture) return;
-    const dx = e.changedTouches[0].clientX - gesture.clientX,
-      dy = e.changedTouches[0].clientY - gesture.clientY;
-    gesture = null;
-    if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
-      if (e.cancelable) e.preventDefault();
-      run(dx < 0 ? "next" : "prev");
-    }
-  },
-  { passive: false },
-);
 if (native) listen("luma-control", (e) => run(e.payload)).catch(() => {});
 
 if (native && /Android/i.test(navigator.userAgent))
   onBackButtonPress(async () => {
-    if (dialog.open || historyStack.length || view !== "Home") back();
+    if (dialog.open || dock?.open || historyStack.length || view !== "Home")
+      back();
     else {
       saveNow();
       await chain;
@@ -3250,7 +3252,7 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma 2.3</h2><div class="actions">' +
+    '<h2>Luma 2.4</h2><div class="actions">' +
     act23("Hub", "Open hub") +
     act23("Studio", "Theme studio") +
     act23("Cloud", "Library sync") +

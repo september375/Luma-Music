@@ -77,3 +77,38 @@ fn rss(tag: &str) {
         )
     }
 }
+
+#[test]
+fn tab_drag_and_swipe() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    let w = setup();
+    let p = Player::new().unwrap();
+    let actions = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let received = actions.clone();
+    p.on_act(move |k| received.borrow_mut().push(k.to_string()));
+    p.show().unwrap();
+    w.set_size(slint::PhysicalSize::new(1000, 680));
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 680000];
+    slint::platform::update_timers_and_animations();
+    w.draw_if_needed(|r| {
+        r.render(&mut pixels, 1000);
+    });
+    let drag = |x1, y1, x2, y2| {
+        let button = PointerEventButton::Left;
+        p.window().dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(x1, y1),
+            button,
+        });
+        let position = LogicalPosition::new(x2, y2);
+        p.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        p.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    drag(68., 103., 240., 103.);
+    drag(195., 635., 64., 635.);
+    drag(665., 251., 786., 251.);
+    assert_eq!(actions.borrow().as_slice(), ["Recent", "next", "prev"]);
+    p.hide().unwrap();
+}

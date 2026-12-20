@@ -1,6 +1,6 @@
-# Luma Native 2.3 preview
+# Luma Native 2.4 preview
 
-See LUMA-2.3.md for the new menus and limits.
+See LUMA-2.4.md for the new menus and limits.
 
 Extract the Windows ZIP and start Luma-Native.exe. It uses Rust, Slint software rendering and Rodio audio. There is no Chromium, Java helper or WebView in this executable. The preview is unsigned. The native library is separate from your existing Luma library. You can keep both installations.
 

@@ -1,6 +1,6 @@
 [package]
 name="luma-native"
-version="2.3.0"
+version="2.4.0"
 edition="2021"
 [dependencies]
 slint={version="=1.14.1",default-features=false,features=["std","compat-1-2","backend-winit-x11","renderer-software"]}

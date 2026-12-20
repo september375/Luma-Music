@@ -1,0 +1,295 @@
+// Keep the playing surface independent of browsing history and list scroll.
+export function installDock({
+  nav,
+  bar,
+  sheet,
+  track,
+  render,
+  run,
+  motion,
+  refresh,
+}) {
+  const tabs = [...nav.querySelectorAll("button")];
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const cap = (n, hi) => Math.max(0, Math.min(hi, n));
+  let current = 0,
+    expanded = false,
+    active = null,
+    closing,
+    lastMarkup,
+    returnFocus;
+  let blocked = null;
+  const main = document.querySelector("article");
+  const mobile = matchMedia("(max-width:760px) and (min-height:521px)");
+  let mark = 0;
+  function fold(on) {
+    document.body.classList.toggle("fold24", on);
+  }
+  main.addEventListener(
+    "scroll",
+    () => {
+      const top = main.scrollTop,
+        delta = top - mark;
+      if (
+        active ||
+        expanded ||
+        !mobile.matches ||
+        !track() ||
+        current === tabs.length - 1
+      )
+        return;
+      if (top < 28 || delta < -20) {
+        fold(false);
+        mark = top;
+      } else if (delta > 36 && top > 100) {
+        fold(true);
+        mark = top;
+      }
+    },
+    { passive: true },
+  );
+  nav.addEventListener(
+    "click",
+    (e) => {
+      if (
+        document.body.classList.contains("fold24") &&
+        e.target.closest(".selected")
+      ) {
+        e.stopPropagation();
+        fold(false);
+        mark = main.scrollTop;
+      }
+    },
+    true,
+  );
+  function select(index) {
+    mark = main.scrollTop;
+    fold(false);
+    if (index >= 0) current = index;
+    nav.style.setProperty("--tab", current);
+    tabs.forEach((t, i) => {
+      t.classList.toggle("selected", i === current);
+      if (i === current) t.setAttribute("aria-current", "page");
+      else t.removeAttribute("aria-current");
+    });
+  }
+  function update() {
+    if (!track()) fold(false);
+    if (sheet.hidden) return;
+    if (!track()) return settle(false, true);
+    const markup = render();
+    if (markup === lastMarkup) return;
+    const focused = sheet.contains(document.activeElement)
+      ? document.activeElement.dataset.do
+      : "";
+    lastMarkup = markup;
+    sheet.innerHTML = markup;
+    if (focused)
+      [...sheet.querySelectorAll("button")]
+        .find((b) => b.dataset.do === focused)
+        ?.focus({ preventScroll: true });
+    refresh();
+  }
+  function prepare() {
+    clearTimeout(closing);
+    if (sheet.hidden) {
+      sheet.hidden = false;
+      sheet.scrollTop = 0;
+      update();
+      sheet.getBoundingClientRect();
+    }
+  }
+  function settle(open, immediate = false) {
+    if (open && !track()) return;
+    const focusBefore = document.activeElement;
+    if (open) prepare();
+    if (sheet.hidden) return;
+    clearTimeout(closing);
+    const duration = immediate || reduced.matches ? 0 : motion();
+    sheet.style.transitionDuration = duration + "ms";
+    sheet.style.transform = open
+      ? "translate3d(0,0,0)"
+      : "translate3d(0,100%,0)";
+    sheet.classList.toggle("raised", open);
+    for (const el of document.querySelectorAll(
+      "body > :is(main,aside,nav,footer,#panel23)",
+    ))
+      el.inert = open;
+    sheet.inert = !open;
+    if (open && !expanded) {
+      returnFocus = focusBefore;
+      sheet.querySelector(".grip")?.focus({ preventScroll: true });
+    }
+    if (!open && expanded && returnFocus?.isConnected)
+      returnFocus.focus({ preventScroll: true });
+    expanded = open;
+    if (!open) {
+      const clear = () => {
+        sheet.hidden = true;
+        sheet.replaceChildren();
+        lastMarkup = null;
+        refresh();
+      };
+      if (duration) closing = setTimeout(clear, duration + 30);
+      else clear();
+    }
+  }
+  function begin(e) {
+    if (
+      active ||
+      !e.isPrimary ||
+      e.button !== 0 ||
+      e.target.closest("input,textarea")
+    )
+      return;
+    blocked = null;
+    const host = e.currentTarget;
+    if (
+      host !== nav &&
+      (!track() || (host === sheet && !e.target.closest(".grip,.deck-art")))
+    )
+      return;
+    const rect = tabs[0].getBoundingClientRect();
+    active = {
+      host,
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      last: e.clientY,
+      t: e.timeStamp,
+      step: rect.width || nav.clientWidth / 5,
+      origin: current,
+      speed: 0,
+      axis: "",
+    };
+    if (host === nav) nav.classList.add("holding");
+  }
+  function move(e) {
+    const g = active;
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x,
+      dy = e.clientY - g.y;
+    if (!g.axis) {
+      if (Math.hypot(dx, dy) < 7) return;
+      g.axis =
+        g.host === nav
+          ? "tabs"
+          : Math.abs(dx) > Math.abs(dy) * 1.12
+            ? "track"
+            : "sheet";
+      g.host.setPointerCapture(e.pointerId);
+      if (g.axis === "sheet") {
+        prepare();
+        sheet.style.transitionDuration = "0ms";
+        g.height = sheet.getBoundingClientRect().height;
+        g.offset = new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42;
+      }
+    }
+    if (g.axis === "tabs") {
+      if (document.body.classList.contains("fold24")) {
+        fold(false);
+        g.step = tabs[0].getBoundingClientRect().width;
+        g.origin = 0;
+      }
+      g.pos = cap(g.origin + dx / g.step, tabs.length - 1);
+      nav.style.setProperty("--tab", g.pos);
+      tabs.forEach((b, i) =>
+        b.classList.toggle("selected", i === Math.round(g.pos)),
+      );
+    } else if (g.axis === "sheet") {
+      if (e.timeStamp > g.t)
+        g.speed = (e.clientY - g.last) / (e.timeStamp - g.t);
+      g.t = e.timeStamp;
+      g.last = e.clientY;
+      g.pos = cap(g.offset + dy, g.height);
+      sheet.style.transform = "translate3d(0," + g.pos + "px,0)";
+    } else {
+      g.host.style.setProperty(
+        "--swipe",
+        cap(dx + 120, 240) * 0.32 - 38.4 + "px",
+      );
+    }
+  }
+  function end(e, cancel = false) {
+    const g = active;
+    if (!g || g.id !== e.pointerId) return;
+    active = null;
+    nav.classList.remove("holding");
+    if (!g.axis) return;
+    blocked = { host: g.host, until: performance.now() + 440 };
+    if (g.axis === "tabs") {
+      const index = cancel ? current : Math.round(g.pos);
+      const changed = index !== current;
+      select(index);
+      if (changed) run(tabs[index].dataset.do);
+    } else if (g.axis === "sheet") {
+      const v = e.timeStamp - g.t < 85 ? g.speed : 0;
+      const flick = Math.abs(v) > 0.58 && Math.abs(g.y - e.clientY) > 24;
+      settle(
+        cancel
+          ? expanded
+          : flick
+            ? v < 0
+            : cap(g.offset + e.clientY - g.y, g.height) <
+              g.height * (expanded ? 0.45 : 0.55),
+      );
+    } else {
+      g.host.style.removeProperty("--swipe");
+      const x = e.clientX - g.x;
+      if (!cancel && Math.abs(x) >= 72) run(x < 0 ? "next" : "prev");
+    }
+  }
+  for (const host of [nav, bar, sheet]) {
+    host.addEventListener("pointerdown", begin);
+    host.addEventListener("pointermove", move);
+    host.addEventListener("pointerup", (e) => end(e));
+    for (const type of ["lostpointercapture", "pointercancel"])
+      host.addEventListener(type, (e) => {
+        if (type === "pointercancel" || e.target === host) end(e, true);
+      });
+    host.addEventListener("dragstart", (e) => e.preventDefault());
+    host.addEventListener("contextmenu", (e) => {
+      if (!e.target.closest("input")) e.preventDefault();
+    });
+    host.addEventListener(
+      "click",
+      (e) => {
+        if (
+          e.detail &&
+          blocked?.host === host &&
+          performance.now() < blocked.until
+        ) {
+          blocked = null;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      },
+      true,
+    );
+  }
+  // Uncaptured taps may end outside the original button.
+  window.addEventListener("pointerup", (e) => end(e, true));
+  window.addEventListener("pointercancel", (e) => end(e, true));
+  const abort = () => {
+    if (active) end({ pointerId: active.id }, true);
+  };
+  window.addEventListener("blur", abort);
+  window.addEventListener("resize", () => {
+    abort();
+    fold(false);
+  });
+  return {
+    select,
+    update,
+    get open() {
+      return expanded;
+    },
+    toggle() {
+      settle(!expanded);
+    },
+    close(immediate = false) {
+      abort();
+      settle(false, immediate);
+    },
+  };
+}

@@ -4,9 +4,56 @@ component Chip inherits Rectangle {
     in property <bool> active;
     callback hit();
     height:36px; min-width:40px; border-radius:18px;border-width:1px;border-color:active?#ffffff55:#ffffff20;
-    background:active ? #ff9eb4 : touch.has-hover ? #ffffff32 : #ffffff10;animate background {duration:130ms;}
+    background:active ? #fff : touch.has-hover ? #ffffff32 : #ffffff10;animate background {duration:130ms;}
     Text {text:root.label;color:root.active ? #221523 : #fff3fc;font-size:13px;font-weight:600;horizontal-alignment:center;vertical-alignment:center;}
     touch:=TouchArea {clicked=>{root.hit();}}
+}
+export struct LibraryEntry { title: string, artist: string }
+component Transport inherits Rectangle {
+    in property <string> key;
+    in property <bool> playing;
+    callback trigger();
+    width: key=="toggle"?54px:46px;
+    height: 44px; border-radius:22px;
+    accessible-role:button;
+    accessible-label: key=="toggle"?(playing?"Pause":"Play"):(key=="next"?"Next":"Previous");
+    accessible-action-default => {root.trigger();}
+    background:hit.pressed?#ffffff45:hit.has-hover?#ffffff23:transparent;
+    Image {
+        width: root.key=="toggle"?25px:26px; height:root.key=="toggle"?26px:20px;
+        x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        source:root.key=="prev"?@image-url("prev.png"):root.key=="next"?@image-url("next.png"):root.playing?@image-url("pause.png"):@image-url("play.png");
+    }
+    hit:=TouchArea {mouse-cursor:MouseCursor.pointer;clicked=>{root.trigger();}}
+}
+component Tabs inherits Rectangle {
+    in property <string> page;
+    callback choose(string);
+    property <[string]> names:["Library","Likes","Recent","Queue","More"];
+    property <int> index:page=="Library"?0:page=="Likes"?1:page=="Recent"?2:page=="Queue"?3:4;
+    property <length> step:(self.width - 8px)/5;
+    property <length> offset:min(4*self.step,max(0px,pointer.mouse-x - self.step/2 - 4px));
+    height:46px;border-radius:23px;background:#ffffff0e;border-color:#ffffff29;border-width:1px;
+    Rectangle {
+        x:4px + (pointer.pressed?root.offset:root.index * root.step);
+        y:4px;height:38px;width:root.step;border-radius:19px;
+        background:pointer.pressed?#ffffff50:#ffffff23;border-width:1px;border-color:#ffffff29;
+        animate x {duration:pointer.pressed?0ms:180ms;easing:ease-out;}
+    }
+    for name[i] in root.names: Text {
+        x:4px + i * root.step; width:root.step;height:parent.height;
+        text:name;horizontal-alignment:center;vertical-alignment:center;
+        color:root.index==i?#fff:#d9d6de;font-size:12px;font-weight:root.index==i?750:500;
+        accessible-role:button;accessible-label:name;accessible-action-default=>{root.choose(name);}
+    }
+    pointer:=TouchArea {
+        mouse-cursor:MouseCursor.pointer;
+        pointer-event(ev)=>{
+            if ev.button==PointerEventButton.left && ev.kind==PointerEventKind.up {
+                root.choose(root.names[round(root.offset/root.step)]);
+            }
+        }
+    }
 }
 export component Player inherits Window {
  in property <bool> locking;in property <string> operation;in-out property <string> secret;in-out property <string> again; in property <bool> pairing;in property <image> qr;in property <string> link;
@@ -39,14 +86,14 @@ export component Player inherits Window {
  in property <string> timing;
  in property <float> progress;
  in property <float> fill;
- in property <bool> wide:true;
+ in property <bool> wide:true;in property <bool> short-window;in property <length> space:1000px;
  in property <string> eq:"Flat";
  in property <[float]> levels:[0,0,0,0,0];
  in property <bool> playing;
  in property <bool> liked;
  in property <bool> radio;
  in property <image> art;
- in property <[string]> tracks;
+ in property <[LibraryEntry]> tracks;
  in property <int> selected:-1;
  in-out property <bool> focus-mode:false;
  in-out property <string> input;
@@ -56,7 +103,7 @@ export component Player inherits Window {
  callback seek(float);
  callback volume(float);
  if !root.black:Rectangle {clip:true;
- background:@linear-gradient(143deg,root.tint 0%,#191725 52%,#0b0d19 100%);
+ background:@linear-gradient(143deg,root.tint 0%,#18171b 52%,#0d0c11 100%);
  if root.canvas && !root.lite: Rectangle {
   width:parent.width * 1.4;height:parent.height * 1.4;
   x:parent.width * (-0.2 + 0.09 * sin(root.progress * 0.85deg));y:parent.height * -0.2;
@@ -69,7 +116,10 @@ export component Player inherits Window {
  VerticalLayout {width:parent.width;height:parent.height;padding:16px;spacing:12px;
    HorizontalLayout {height:38px;spacing:10px;
      Text {text:"Luma";color:#fff;font-weight:800;font-size:26px;vertical-alignment:center;width:76px;}
-     search:=LineEdit {text <=> root.input;placeholder-text:"Search YouTube Music…"; accepted(value)=>{root.query("Music",value);}}
+     Rectangle {horizontal-stretch:1;min-width:100px;border-radius:19px;border-width:1px;border-color:#fff3;background:#ffffff12;
+         if root.input=="" && !search.has-focus: Text {x:16px;width:parent.width - 30px;height:parent.height;vertical-alignment:center;text:"Search YouTube Music…";font-size:14px;color:#fffb;overflow:elide;}
+         search:=TextInput {x:16px;width:parent.width - 30px;height:parent.height;vertical-alignment:center;single-line:true;color:#fff;font-size:14px;text <=> root.input;accepted=>{root.query("Music",self.text);}}
+     }
      
      if root.wide:Chip {width:72px;label:"Luma DJ";hit=>{root.act("DJ");}}
  if root.wide:Chip {width:82px;label:root.link==""?"Connect":"End link";active:root.link!="";hit=>{root.act("Connect23");}}
@@ -78,20 +128,23 @@ export component Player inherits Window {
  Chip {width:80px;label:root.focus-mode?"Library":"Focus";hit=>{if root.theatre {root.act("Theatre");}else{root.focus-mode=!root.focus-mode;}}}
    }
    HorizontalLayout {spacing:16px;
-     if !root.focus-mode && root.wide: Rectangle { min-width:330px;
-       horizontal-stretch:4;border-radius:26px;background:#201d305e;border-width:1px;border-color:#ffffff40;
- Rectangle {height:1px;width:parent.width - 62px;x:31px;background:@linear-gradient(90deg,#ffffff00,#ffffff80,#ffffff00);}
+     if !root.focus-mode && root.wide: Rectangle {
+       width:max(330px,root.space * 0.455);border-radius:26px;background:#201d305e;border-width:1px;border-color:#ffffff40;
+ Rectangle {y:0px;height:1px;width:parent.width - 62px;x:31px;background:@linear-gradient(90deg,#ffffff00,#ffffff80,#ffffff00);}
        VerticalLayout {padding:14px;spacing:9px;
-          HorizontalLayout {spacing:4px;
-           for item in ["Library","Likes","Recent","Queue","More"]: Chip {label:item;active:root.page==item;hit=>{root.act(item);}}
-          }
+          Tabs {page:root.page;choose(k)=>{root.act(k);}}
           HorizontalLayout {spacing:4px;
            for item in ["Albums","Artists","Playlists"]:Chip {label:item;hit=>{root.query(item,search.text);}}
           }
           Text {text:root.page;opacity:1 - 0.8 * sin(root.tween * 180deg);color:#fff;font-weight:700;font-size:20px;height:34px;overflow:elide;}
           ListView {for track[i] in root.tracks: Rectangle {
-             height:46px;border-radius:10px;background:i==root.selected ? #ff829d24 : row.has-hover ? #ffffff12 : transparent;
-             Text {x:10px;y:0px;height:parent.height;width:parent.width - 18px;text:track;color:i==root.selected ? #ffabc0 : #faeff7;vertical-alignment:center;overflow:elide;font-size:14px;}
+             height:54px;border-radius:14px;background:i==root.selected ? #ffffff20 : row.has-hover ? #ffffff12 : transparent;
+             Rectangle {x:7px;y:8px;height:38px;width:38px;border-radius:10px;background:i==root.selected?root.tone:#ffffff0c;clip:true;
+                 Text{text:i==root.selected?"♪":"\{i+1}";color:#fff9;font-size:13px;horizontal-alignment:center;vertical-alignment:center;}
+                 if i==root.selected: Image {source:root.has-art?root.art:@image-url("dusk.jpg");width:parent.width;height:parent.height;image-fit:cover;}
+             }
+             Text {x:56px;y:7px;height:20px;width:parent.width - 66px;text:track.title;color:#fff;vertical-alignment:center;overflow:elide;font-size:15px;font-weight:650;}
+             Text {x:56px;y:28px;height:18px;width:parent.width - 66px;text:track.artist;color:#ffffffad;vertical-alignment:center;overflow:elide;font-size:12px;}
              row:=TouchArea {clicked=>{root.choose(i);}}
           }}
           HorizontalLayout {spacing:4px;
@@ -105,16 +158,52 @@ export component Player inherits Window {
      if !root.wide && !root.focus-mode: Rectangle {
         VerticalLayout {spacing:8px;
         HorizontalLayout {spacing:5px;for item in ["Library","Likes","Recent","Queue","More"]: Chip {label:item;hit=>{root.act(item);}}}
-        ListView {for track[i] in root.tracks:Chip {label:track;active:i==root.selected;hit=>{root.choose(i);}}}
+        ListView {for track[i] in root.tracks:Chip {label:track.title+"  ·  "+track.artist;active:i==root.selected;hit=>{root.choose(i);}}}
         }
      }
-     if root.wide || root.focus-mode: Rectangle {
+     if root.wide && !root.focus-mode && !root.vinyl && !root.short-window: Rectangle {
+       horizontal-stretch:6;clip:true;border-radius:26px;
+       background:@linear-gradient(145deg,root.tone,#18141d);
+       if root.has-art: Image {source:root.art;image-fit:cover;height:parent.height; width:parent.width;}
+       if !root.has-art:Image {source:@image-url("dusk.jpg");width:parent.width;height:parent.height;image-fit:cover;}
+       Rectangle {background:@linear-gradient(180deg,#0006 0%,#0000 16%,#0000 36%,#130e19dd 73%,#110e16 100%);}
+       Rectangle {x:(parent.width - self.width)/2;y:16px;width:44px;height:4px;border-radius:2px;background:#fffc;}
+       Text {y:29px;height:20px;text:"Now playing";color:#fff;font-size:12px;font-weight:600;horizontal-alignment:center;}
+       TouchArea {
+           y:0px;height:parent.height - 174px;mouse-cursor:grab;
+          pointer-event(ev)=>{if ev.kind==PointerEventKind.up && ev.button==PointerEventButton.left {
+            if self.mouse-x - self.pressed-x > 72px {root.act("prev");}
+            else if self.pressed-x - self.mouse-x > 72px {root.act("next");}
+            else if self.pressed-y - self.mouse-y > 46px || abs(self.mouse-y - self.pressed-y)<6px {root.focus-mode=true;}
+          }}
+       }
+       VerticalLayout {
+         y:parent.height - self.height;height:174px;width:parent.width;padding-left:26px;padding-right:26px;padding-bottom:18px;spacing:3px;
+         HorizontalLayout {height:60px;spacing:10px;
+           VerticalLayout {
+             Text {text:root.song;color:white;font-size:26px;font-weight:750;overflow:elide;vertical-alignment:bottom;}
+             Text {text:root.artist;color:#fffb;font-size:17px;overflow:elide;}
+           }
+           Rectangle {width:56px;Chip {y:14px;width:56px;label:root.liked?"Liked":"Like";active:root.liked;hit=>{root.act("like");}}}
+         }
+         Rectangle {height:42px;
+           Text {horizontal-alignment:left;text:root.phrase==""?"Lyrics  ›":root.phrase+"  ›";font-size:16px;color:#fffd;overflow:elide;vertical-alignment:center;}
+           TouchArea {mouse-cursor:MouseCursor.pointer;clicked=>{root.focus-mode=true;}}
+         }
+         HorizontalLayout {spacing:8px;height:36px;
+           Text {text:root.timing;font-size:12px;color:#fff9;overflow:elide;vertical-alignment:center;}
+           Chip {width:76px;label:"Mixer";hit=>{root.act("Mixer");}}
+           Chip {width:85px;label:"EQ · "+root.eq;hit=>{root.act("eq");}}
+         }
+       }
+     }
+     if root.focus-mode || (root.wide && (root.vinyl || root.short-window)): Rectangle {
        horizontal-stretch:6;border-radius:28px;background:root.atmosphere && root.playing ? #ff6284.with-alpha(0.04 + root.levels[0]*0.002) : #ffffff10;border-color:#ffffff3b;border-width:1px;
        VerticalLayout {padding:24px;spacing:8px;
         HorizontalLayout {spacing:20px;height:root.theatre?158px:94px;
           Rectangle {width:parent.height;border-radius:root.vinyl?self.width / 2:18px;background:@linear-gradient(135deg,#f6a48c,#af3a76,#4d3886);clip:true;
           Text {text:"♪";font-size:40px;color:#fff;horizontal-alignment:center;vertical-alignment:center;}
-          Image {source:root.art;image-fit:cover;}
+          Image {source:root.has-art?root.art:@image-url("dusk.jpg");width:parent.width;height:parent.height;image-fit:cover;}
  if root.vinyl: Rectangle {border-radius:self.width / 2;border-color:#120e19e0;border-width:20px;
  Rectangle {width:7px;height:7px;border-radius:4px;background:white;x:parent.width / 2 + parent.width * 0.38 * cos(root.progress * 9deg);y:parent.width / 2 + parent.width * 0.38 * sin(root.progress * 9deg);}
  TouchArea {clicked=>{root.seek(self.mouse-x/self.width*1000);}}}
@@ -152,17 +241,42 @@ export component Player inherits Window {
    }
    Text {height:20px;text:root.status;color:#e0c9db;font-size:13px;overflow:elide;}
    HorizontalLayout {height:26px;spacing:10px;
-     Slider {maximum:1000;value:root.progress;changed(v)=>{root.seek(v);}}
+     Rectangle {horizontal-stretch:1;
+        Rectangle {y:10px;height:6px;border-radius:3px;background:#ffffff38;
+            Rectangle {x:0px;width:parent.width * min(1,max(0,(scrub.pressed?scrub.mouse-x/scrub.width:root.progress/1000)));height:parent.height;border-radius:3px;background:#fff;}
+        }
+        scrub:=TouchArea {mouse-cursor:MouseCursor.pointer;pointer-event(ev)=>{if ev.kind==PointerEventKind.up && ev.button==PointerEventButton.left {root.seek(min(1000,max(0,self.mouse-x/self.width * 1000)));}}}
+     }
      Text {width:110px;text:root.timecode;vertical-alignment:center;color:#fff;horizontal-alignment:right;}
    }
-   Rectangle {height:58px;border-radius:29px;border-width:1px;border-color:#ffffff3d;background:#ffffff17;drop-shadow-color:#00000044;drop-shadow-offset-y:5px;drop-shadow-blur:12px;
- HorizontalLayout {padding:10px;spacing:8px;
-      if root.wide:Chip {label:"Hub";hit=>{root.focus-mode=false;root.act("Spark");}} Chip {label:"Prev";hit=>{root.act("prev");}}
-      Chip {label:root.playing?"Pause":"Play";active:true;hit=>{root.act("toggle");}}
-      Chip {label:"Next";hit=>{root.act("next");}}
-      Chip {label:root.liked?"Liked":"Like";active:root.liked;hit=>{root.act("like");}}
-      Chip {label:"Lyrics";hit=>{if root.theatre {root.act("Theatre");}else{root.focus-mode=!root.focus-mode;}}}
-      Slider {width:root.wide?124px:70px;maximum:100;value:root.volume-level;changed(v)=>{root.volume-level=v;root.volume(v);}}}
+   Rectangle {height:62px;border-radius:31px;border-width:1px;border-color:#ffffff30;background:#ffffff10;
+     HorizontalLayout {padding-left:12px;padding-right:12px;spacing:6px;alignment:space-between;
+       if root.wide:Rectangle {width:min(240px,root.space * 0.24);clip:true;
+         Rectangle {x:1px;y:9px;width:44px;height:44px;border-radius:14px;background:root.tone;clip:true;
+           Text {text:"♪";color:white;horizontal-alignment:center;vertical-alignment:center;}
+           Image {source:root.has-art?root.art:@image-url("dusk.jpg");width:parent.width;height:parent.height;image-fit:cover;}
+         }
+         Text {text:root.song;x:55px;width:parent.width - 57px;y:10px;height:21px;font-size:14px;font-weight:700;color:white;overflow:elide;}
+         Text {text:root.artist;x:55px;width:parent.width - 57px;y:32px;height:18px;font-size:12px;color:#fffa;overflow:elide;}
+         TouchArea {mouse-cursor:grab;pointer-event(ev)=>{if ev.kind==PointerEventKind.up && ev.button==PointerEventButton.left {
+            if self.pressed-x - self.mouse-x>72px {root.act("next");}
+            else if self.mouse-x - self.pressed-x>72px {root.act("prev");}
+            else if root.theatre {root.act("Theatre");}
+            else {root.focus-mode=!root.focus-mode;}
+         }}}
+       }
+       HorizontalLayout {padding-top:9px;padding-bottom:9px;spacing:8px;
+          Transport {key:"prev";trigger=>{root.act("prev");}}
+          Transport {key:"toggle";playing:root.playing;trigger=>{root.act("toggle");}}
+          Transport {key:"next";trigger=>{root.act("next");}}
+       }
+       HorizontalLayout {padding-top:13px;padding-bottom:13px;spacing:6px;
+         if root.wide:Chip {width:50px;label:"Hub";hit=>{root.focus-mode=false;root.act("Spark");}}
+         if !root.wide || root.focus-mode || root.vinyl || root.short-window:Chip {width:46px;label:root.liked?"Liked":"Like";active:root.liked;hit=>{root.act("like");}}
+         Chip {width:64px;label:root.focus-mode?"Back":"Lyrics";hit=>{if root.theatre {root.act("Theatre");}else{root.focus-mode=!root.focus-mode;}}}
+         Slider {width:root.wide?min(112px,root.space * 0.117):60px;maximum:100;value:root.volume-level;changed(v)=>{root.volume-level=v;root.volume(v);}}
+       }
+     }
    }
  }
  if root.pairing:Rectangle {background:#0a0915ed;
