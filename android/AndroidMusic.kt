@@ -94,7 +94,11 @@ internal class AndroidMusic(private val context: Context) {
     private var wantsPlay = true
     private var timer: Job? = null
     private var stopLater: Job? = null
-    private val service = android.content.Intent(context, PlaybackService::class.java)
+    // MainActivity constructs this bridge before Android attaches its base
+    // context. An explicit Intent looks up the package name, so defer it.
+    private val service by lazy {
+        android.content.Intent(context, PlaybackService::class.java)
+    }
     private fun command(op: String) {
         when (op) {
             "play" -> { wantsPlay = true; player?.play() }
