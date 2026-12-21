@@ -12,7 +12,7 @@ import { call } from "./platform.js";
 import { listen } from "@tauri-apps/api/event";
 import fontLicense from "luma-font-license";
 import iconsLicense from "../docs/Material-Icons-LICENSE.txt";
-import { menuMotion } from "./motion.js";
+import { menuMotion, reveal } from "./motion.js";
 import { rounded } from "./glyphs.js";
 import { syncGlass } from "./glass.js";
 import {
@@ -387,6 +387,9 @@ function theme() {
     b = document.body,
     r = b.style;
   b.dataset.theme = p.theme;
+  b.classList.toggle("leanGlass", !!p.battery);
+  b.classList.toggle("quiet", p.fast || p.battery || !p.motion);
+  r.setProperty("--tap", Math.min(165, p.motion * 1.24) + "ms");
   applyStyle(p);
   for (const k of ["fast", "compact", "collapsed"])
     b.classList.toggle(k, !!p[k]);
@@ -398,7 +401,7 @@ function theme() {
     "--cover-fade",
     p.fast || p.battery ? "0ms" : Math.min(320, p.motion * 2) + "ms",
   );
-  r.setProperty("--speed", p.fast ? "0s" : p.motion * 2.5 + "ms");
+  r.setProperty("--speed", p.fast || p.battery ? "0s" : p.motion * 2.5 + "ms");
   document.documentElement.style.fontSize = p.scale * 0.15 + "px";
 }
 let dock;
@@ -446,12 +449,16 @@ function navigation() {
     : icon(AudioLines);
   $("#add").innerHTML = btn("import", Plus, "Import audio", "", "primary");
 }
+function motionTime(multiplier = 1) {
+  return s.pref.fast || s.pref.battery ? 0 : multiplier * s.pref.motion;
+}
 function go(v, a = "", push = true) {
   dock?.close(true);
   theatre(false);
   if (push && (view !== v || arg !== a))
     historyStack.push([view, arg, search.value, mode]);
   if (historyStack.length > 40) historyStack.shift();
+  const from = pages.indexOf(view);
   rowLimit = 80;
   if (v === "Discover") pickedSeed = "";
   view = v;
@@ -468,14 +475,12 @@ function go(v, a = "", push = true) {
   article.scrollTop = 0;
   navigation();
   draw();
-  if (!s.pref.fast && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-    article.animate(
-      [
-        { opacity: 0.45, transform: "translateY(6px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: s.pref.fast ? 0 : s.pref.motion * 2 },
-    );
+  reveal(
+    article,
+    motionTime(2.15),
+    !push ? "page" : pages.includes(v) ? "page" : "detail",
+    !push || pages.indexOf(v) < from ? -1 : 1,
+  );
   if (v === "Search" && !phrase()) search.focus();
   if (
     v === "Discover" ||
@@ -921,33 +926,6 @@ async function fillHome(box) {
     } catch {
       /* Home remains usable with just the local library. */
     }
-  }
-}
-function waves() {
-  const c = $("canvas");
-  if (!c || s.pref.theme === "Studio") return;
-  const density = s.pref.fast ? 1 : 1.25;
-  const w = (c.width = c.offsetWidth * density),
-    h = (c.height = c.offsetHeight * density),
-    ctx = c.getContext("2d");
-  for (let i = 0; i < 84; i++) {
-    ctx.beginPath();
-    ctx.strokeStyle =
-      "hsla(" + (20 - i * 0.56) + ",100%," + (83 - i * 0.38) + "%,.56)";
-    ctx.lineWidth = 1.5;
-    for (let x = 0; x <= w; x += 3) {
-      const z = x / w;
-      ctx.lineTo(
-        x,
-        h *
-          (0.55 +
-            0.19 * Math.sin(z * 9 + i * 0.032) +
-            0.19 * Math.cos(z * 6 - i * 0.025) +
-            i * 0.004 -
-            z * 0.26),
-      );
-    }
-    ctx.stroke();
   }
 }
 function shortcuts(indices) {
@@ -1466,6 +1444,7 @@ function renderRemote() {
   const box = $("#remoteResults");
   if (!box) return;
   box.innerHTML = resultsBody();
+  if (!busy && remote.length) reveal(box, motionTime(1.6), "results");
   highlight();
   watch(box);
 }
@@ -2051,7 +2030,6 @@ function draw() {
   watch();
   lyricClock();
   spectrum();
-  waves();
   syncGlass();
   highlight();
   tick();
@@ -2100,22 +2078,39 @@ function like(id) {
     s.likes.includes(id) ? "on heart" : "",
   );
 }
-let previousBar = "";
+let previousBar = "",
+  previousSummary = "",
+  previousSong;
 function bar() {
   presence();
   const t = player.current || byId(s.queue[0]) || s.tracks[0];
   const footer = $("footer");
   dock?.update();
   footer.classList.toggle("loaded", !!t);
+  const summary = t ? art(t) + label(t) : "";
   const markup = t
-    ? `<button class="summary" data-do="now">${art(t)}${label(t)}</button>${like(t.id)}<div class="center">${controls()}${progress()}</div><i class="micro"></i><div class="tools">${volume() + btn("nav:9", ListEnd, "Playback queue") + btn("now", Expand, "Now playing") + btn("mini", mini ? Maximize2 : Minimize2, mini ? "Restore" : "Mini player")}</div>`
+    ? `<button class="summary" data-do="now">${summary}</button>${like(t.id)}<div class="center">${controls()}${progress()}</div><i class="micro"></i><div class="tools">${volume() + btn("nav:9", ListEnd, "Playback queue") + btn("now", Expand, "Now playing") + btn("mini", mini ? Maximize2 : Minimize2, mini ? "Restore" : "Mini player")}</div>`
     : '<div class="summary">' +
       art() +
       "<b>Luma Music</b></div>" +
       pill("import", FileAudio, "Choose audio");
   if (markup !== previousBar || footer.firstChild === null) {
     previousBar = markup;
+    const renewed = !!previousSong && previousSong !== t?.id;
+    const old = footer.querySelector(".summary");
+    const same =
+      old &&
+      t &&
+      !renewed &&
+      old.dataset.do === "now" &&
+      previousSummary === summary;
+    previousSong = t?.id;
+    previousSummary = summary;
     footer.innerHTML = markup;
+    const next = footer.querySelector(".summary");
+    if (same && next) next.replaceWith(old);
+    else if (renewed && next && t)
+      reveal(next.querySelector(".label"), motionTime(2.2), "cover");
     watch(footer);
   }
   tick();
@@ -3502,7 +3497,7 @@ document.oninput = (e) => {
       if (s.pref.discord && !s.pref.client) run("discordId");
       presence();
     }
-    if (k === "fast") draw();
+    if (k === "fast" || k === "battery") draw();
   }
   save();
 };
@@ -3576,11 +3571,7 @@ function status() {
   $("#status").textContent = navigator.onLine ? "Online" : "Offline";
 }
 ononline = onoffline = status;
-let resizeTimer;
-onresize = () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(waves, 120);
-};
+
 onpagehide = saveNow;
 document.onvisibilitychange = () => {
   document.body.classList.toggle("hidden", document.hidden);
@@ -3844,7 +3835,7 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma 2.5.1</h2><div class="actions">' +
+    '<h2>Luma 2.5.2</h2><div class="actions">' +
     act23("Hub", "Open hub") +
     act23("Studio", "Theme studio") +
     act23("Cloud", "Library sync") +

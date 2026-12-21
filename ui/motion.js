@@ -112,3 +112,28 @@ export function menuMotion(dialog, duration, closed) {
     dialog.addEventListener(type, finish);
   return enter;
 }
+
+// At most one page reveal. Animate the viewport as a unit instead of
+// starting effects for all rows in a large library.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const live = new WeakMap();
+export function reveal(node, duration, kind = "page", direction = 1) {
+  if (!node) return;
+  live.get(node)?.cancel();
+  if (!duration || document.hidden || calm.matches || !node.animate) return;
+  const from =
+    kind === "page"
+      ? "translate3d(" + direction * 12 + "px,4px,0)"
+      : kind === "cover"
+        ? "translate3d(0,6px,0) scale(.97)"
+        : "translate3d(0,6px,0)";
+  const move = node.animate(
+    [
+      { opacity: kind === "page" ? 0.6 : 0.44, transform: from },
+      { opacity: 1, transform: "translate3d(0,0,0)" },
+    ],
+    { duration: Math.min(330, duration), easing: "cubic-bezier(.2,.78,.28,1)" },
+  );
+  live.set(node, move);
+  move.onfinish = () => live.delete(node);
+}

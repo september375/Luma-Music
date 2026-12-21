@@ -946,3 +946,452 @@ body.artLyrics[data-theme="Light"] .lyric-tools {
     text-decoration: none;
   }
 }
+
+/* The scrollport extends behind the chrome. Insets are part of the scroll
+   content, so even the last control can come fully clear of the player. */
+body[data-theme="Glass"]:not(.mini, .immersive) main {
+  bottom: 0;
+  --headroom: 72px;
+}
+body[data-theme="Glass"]:not(.mini, .immersive) header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  pointer-events: none;
+}
+body[data-theme="Glass"]:not(.mini, .immersive) header > * {
+  pointer-events: auto;
+}
+body[data-theme="Glass"]:not(.mini, .immersive) header:before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -12px;
+  background: linear-gradient(180deg, #0c091db0, #0c091c55 58%, transparent);
+  pointer-events: none;
+  z-index: -1;
+}
+body[data-theme="Glass"]:not(.mini, .immersive) article {
+  height: 100%;
+  padding-top: var(--headroom);
+  padding-bottom: calc(var(--bottom) + 24px);
+  scroll-padding-block: calc(var(--headroom) + 9px) calc(var(--bottom) + 9px);
+  overflow-anchor: none;
+}
+body[data-theme="Glass"].cinema22:not(.immersive) article .lyric-tools {
+  top: calc(var(--headroom) + 6px);
+  margin-top: 6px;
+}
+body[data-theme="Glass"] :is(.lyric-tools, #panel23) {
+  color: white;
+}
+body[data-theme="Glass"] #status {
+  background: #14142555;
+  border-radius: 30px;
+  padding: 5px 12px;
+  text-shadow: 0 1px 4px #080613;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  body[data-theme="Glass"]:not(.mini, .immersive) main {
+    --headroom: 57px;
+  }
+}
+@media (max-height: 520px) and (pointer: coarse) {
+  body[data-theme="Glass"]:not(.mini, .immersive) article {
+    padding-bottom: calc(90px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+
+/* One sampling layer per surface, with light concentrated along the lip.
+   Keep the type, icons and controls outside the filter. */
+body[data-theme="Glass"] {
+  --veil: rgba(15, 13, 32, calc(0.13 + var(--glass) * 0.38));
+  --frost-radius: min(var(--blur), 9px);
+  --glint:
+    radial-gradient(ellipse 48% 9px at 21% -2px, #fff6, transparent 93%),
+    radial-gradient(ellipse 40% 7px at 84% 100%, #ddfaff40, transparent 89%),
+    linear-gradient(136deg, #ffffff22, transparent 27% 70%, #caedff16);
+  --glass-edge:
+    inset 0 1px 1px rgb(255 255 255 / calc(0.28 + var(--reflection, 0.09))),
+    inset 1px 0 1px #f1ffff38, inset -1px 0 1px #d8caff24,
+    inset 0 -1px 1px #ddedff47, inset 0 4px 8px #ffffff05;
+  --glass-shadow: 0 4px 15px #07081728, 0 1px 4px #0607141a;
+}
+body[data-theme="Glass"]:not(.fast, .mini)
+  :is(
+    footer,
+    nav,
+    #search,
+    aside,
+    dialog[open],
+    #panel23,
+    article .lyric-tools
+  ) {
+  background: var(--glint), var(--veil);
+  background-clip: padding-box;
+  border: 1px solid #effaff38;
+  border-color: #ffffff57 #f3efff2e #cddfff40;
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+  -webkit-backdrop-filter: saturate(154%) blur(var(--frost-radius));
+  backdrop-filter: blur(var(--frost-radius)) saturate(154%)
+    var(--refraction, brightness(1));
+}
+body[data-theme="Glass"]:not(.fast, .mini) :is(nav, footer) {
+  text-shadow: 0 1px 4px #09091495;
+}
+body[data-theme="Glass"]:not(.fast, .mini) :is(aside, #panel23) {
+  --veil: rgba(14, 12, 27, calc(0.2 + var(--glass) * 0.38));
+}
+body[data-theme="Glass"]:not(.mini) #search::placeholder {
+  color: #ffffffcc;
+}
+body[data-theme="Glass"]:not(.fast, .mini)
+  :is(#search:focus, article .lyric-tools) {
+  --veil: rgba(20, 17, 36, calc(0.22 + var(--glass) * 0.38));
+}
+body[data-theme="Glass"]:not(.mini) #search:focus {
+  border-color: #ffffff9a;
+  box-shadow:
+    var(--glass-edge),
+    0 0 0 3px #ffffff14,
+    0 5px 15px #120b2736;
+}
+body[data-theme="Glass"]:not(.fast, .mini) dialog[open] {
+  --veil: rgba(19, 17, 34, calc(0.14 + var(--glass) * 0.37));
+  --frost-radius: min(var(--blur), 10px);
+  border-radius: 28px;
+  box-shadow:
+    var(--glass-edge),
+    0 14px 32px #05030e4a;
+}
+body[data-theme="Glass"] dialog::backdrop {
+  background: #08061449;
+}
+body[data-theme="Glass"]:not(.fast) nav .lens {
+  background: linear-gradient(135deg, #ffffff37, #ffffff14 46%, #e8f6ff26);
+  border: 1px solid #ffffff2c;
+  box-shadow:
+    var(--glass-edge),
+    0 2px 8px #0404171d;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body[data-theme="Glass"]:not(.fast) nav.holding .lens {
+  background: linear-gradient(140deg, #fff6, #fff1 50%, #dbf3ff44);
+  box-shadow:
+    inset 0 1px 2px #fffc,
+    inset 0 -1px 2px #fff7,
+    0 4px 12px #08153335;
+}
+@media (max-width: 760px) {
+  body[data-theme="Glass"]:not(.fast, .mini) dialog[open] {
+    width: calc(100% - 20px);
+    margin: auto auto max(10px, env(safe-area-inset-bottom));
+    padding: 14px 15px 16px;
+    max-height: 88vh;
+    max-height: min(88dvh, 100dvh - 24px - env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 760px) and (min-height: 521px) {
+  body.fold24[data-theme="Glass"]:not(.mini, .fast)
+    nav
+    :is(button.selected, button:last-child) {
+    background: var(--glint), rgba(24, 21, 39, 0.41);
+    -webkit-backdrop-filter: saturate(145%) blur(min(7px, var(--blur)));
+    backdrop-filter: saturate(145%) blur(min(7px, var(--blur)));
+    border-color: #ffffff55 #fff2 #fff3;
+    box-shadow: var(--glass-edge), var(--glass-shadow);
+  }
+}
+/* While scrolling or dragging use one inexpensive blur, not a new lens map. */
+body[data-theme="Glass"]:not(.fast):is(.gliding, .leanGlass, .movingSheet)
+  :is(
+    nav,
+    footer,
+    #search,
+    aside,
+    dialog[open],
+    article .lyric-tools,
+    .greeting .pill,
+    .record-head,
+    .for-you
+  ) {
+  -webkit-backdrop-filter: blur(min(var(--blur), 5px)) saturate(136%);
+  backdrop-filter: blur(min(var(--blur), 5px)) saturate(136%);
+}
+body[data-theme="Glass"]:not(.fast).gliding
+  :is(.shortcuts button, .record-head, .for-you, .greeting .pill) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body[data-theme="Glass"]:not(.fast) #deck:not(.raised) {
+  border-radius: 30px 30px 0 0;
+  box-shadow: 0 -10px 32px #06051630;
+}
+body[data-theme="Glass"]:not(.fast) #deck .deck-title button:not(.starred) {
+  background: var(--glint), #ffffff0e;
+  box-shadow: var(--glass-edge);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Gentle edge shading retains contrast without flattening the view behind. */
+body[data-theme="Glass"]:not(.mini, .immersive) main:after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--bottom) + 22px);
+  pointer-events: none;
+  background: linear-gradient(
+    transparent 0%,
+    #09081737 22%,
+    #0a091759 72%,
+    #09081996
+  );
+}
+body[data-theme="Glass"] #back button {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--glint), #1513256b;
+  box-shadow: var(--glass-edge);
+}
+body[data-theme="Glass"]:not(.fast) #back button {
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+body[data-theme="Glass"] header #add button {
+  border-radius: 50%;
+}
+body[data-theme="Glass"] .row.playing {
+  border-radius: 16px;
+}
+body[data-theme="Glass"] .row:focus-within {
+  border-radius: 16px;
+}
+@media (max-width: 760px) and (min-height: 521px) {
+  body[data-theme="Glass"].fold24:not(.mini, .immersive) main:after {
+    height: 107px;
+  }
+}
+
+/* One movement for a page, then short, local responses to interaction. */
+body:not(.fast) article > :is(.now, .panel, .home-view, .grid) {
+  animation: none;
+}
+body .links:before {
+  top: 0 !important;
+  transform: translate3d(0, calc(var(--at) * var(--item)), 0);
+  transition:
+    transform var(--speed) cubic-bezier(0.21, 0.8, 0.19, 1),
+    opacity var(--tap);
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.quiet) :is(button, .row, .card, .settingGroup label) {
+    transition:
+      background-color var(--tap) ease-out,
+      color var(--tap) ease-out,
+      transform var(--tap) cubic-bezier(0.22, 0.84, 0.32, 1),
+      opacity var(--tap);
+  }
+  body:not(.quiet)
+    :is(nav, .links, .controls, .deck-tools, .deck-title, .pill, .shortcuts)
+    svg {
+    transition:
+      transform var(--tap) cubic-bezier(0.2, 0.88, 0.25, 1.35),
+      opacity var(--tap);
+  }
+  body:not(.quiet) nav button.selected svg {
+    transform: translateY(-1px) scale(1.06);
+  }
+  body:not(.quiet) nav.holding button.selected svg {
+    transform: translateY(-2px) scale(1.14);
+  }
+  body:not(.quiet)
+    :is(.row, .home-song, .summary, .card, .speed25 button):active {
+    transform: scale(0.985);
+  }
+  body:not(.quiet)
+    :is(.row, .home-song, .summary, .card, .speed25 button):active
+    .art {
+    transform: scale(0.955);
+  }
+  body:not(.quiet) .links button:active svg,
+  body:not(.quiet) .controls button:active svg,
+  body:not(.quiet) button.pill:active svg {
+    transform: scale(0.89);
+  }
+  body:not(.quiet)
+    :is(.links, .controls, .row, .card, .menuTrack, .deck-tools, .deck-title)
+    .art {
+    transition: transform var(--tap) ease-out;
+  }
+  body:not(.quiet) #search {
+    transition:
+      border-color var(--tap),
+      box-shadow var(--tap),
+      background-color var(--tap);
+  }
+  body:not(.quiet) :is(.controls, .lyric-tools) button[data-do="toggle"] svg,
+  body:not(.quiet) .deck-title .starred svg,
+  body:not(.quiet) footer > .on svg {
+    animation: luma-pop var(--speed) cubic-bezier(0.2, 0.82, 0.2, 1.06);
+  }
+  body:not(.quiet) #panel23:not([hidden]) {
+    animation: luma-side var(--speed) ease-out;
+  }
+  body:not(.quiet) dialog[open]::backdrop {
+    animation: luma-shade var(--tap) ease-out;
+  }
+  body:not(.quiet) dialog[open] .menuTrack {
+    animation: luma-sheet-item var(--speed) ease-out;
+  }
+  body:not(.quiet) output.show {
+    animation: luma-notice var(--speed) ease-out;
+  }
+  body:not(.quiet) :is(.filters, .chips25) button:active {
+    transform: scale(0.95);
+  }
+  body:not(.quiet) footer .micro {
+    transition: transform var(--speed) linear;
+  }
+  body:not(.quiet) .line.on {
+    animation: luma-line var(--speed) ease-out;
+  }
+  body:not(.quiet) .line.on .singing {
+    animation: luma-word min(var(--tap), 100ms) ease-out;
+  }
+  body:not(.quiet) #deck:not(.raised) .deck-info {
+    animation: luma-sheet-item var(--speed) ease-out;
+  }
+  body:not(.quiet) #deck .grip i {
+    transition:
+      width var(--tap) ease-out,
+      background-color var(--tap);
+  }
+  body:not(.quiet) #deck .grip:active i {
+    width: 64px;
+    background-color: white;
+  }
+  body:not(.quiet) .settingGroup input[type="checkbox"]:after {
+    transition: transform var(--tap) cubic-bezier(0.2, 0.8, 0.22, 1.2);
+  }
+  body:not(.quiet) :is(.spotlight, .portrait25, .album25) img {
+    animation: luma-photo var(--tap) ease-out;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  body:not(.quiet) .links button:hover svg {
+    transform: translateX(2px);
+  }
+  body:not(.quiet)
+    :is(.deck-title, .controls, .deck-tools)
+    button:not(:active):hover
+    svg {
+    transform: scale(1.08);
+  }
+  body:not(.quiet) :is(.card, .home-song, .speed25 button):hover .art {
+    transform: translateY(-2px) scale(1.018);
+  }
+  body:not(.quiet) .row:hover .art {
+    transform: scale(1.035);
+  }
+  body:not(.quiet) dialog .pill:not(:active):hover svg {
+    transform: translateX(2px);
+  }
+}
+@keyframes luma-pop {
+  0% {
+    opacity: 0.58;
+    transform: scale(0.74);
+  }
+  68% {
+    transform: scale(1.065);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes luma-line {
+  from {
+    opacity: 0.65;
+    transform: translateY(3px);
+  }
+}
+@keyframes luma-word {
+  from {
+    opacity: 0.72;
+  }
+}
+@keyframes luma-photo {
+  from {
+    opacity: 0.64;
+  }
+}
+@keyframes luma-sheet-item {
+  from {
+    transform: translateY(7px);
+    opacity: 0.62;
+  }
+}
+@keyframes luma-notice {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes luma-side {
+  from {
+    transform: translateX(14px);
+    opacity: 0.35;
+  }
+}
+@keyframes luma-shade {
+  from {
+    background: transparent;
+  }
+}
+body.quiet :is(header, aside, article, footer, nav, dialog, #deck, #panel23) *,
+body.quiet :is(aside, footer, nav, dialog, #deck, #panel23),
+body.quiet .links:before {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  body *,
+  body *:before,
+  body *:after,
+  dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (max-width: 760px) and (min-height: 521px) {
+  body.fold24[data-theme="Glass"]:not(.mini, .immersive) nav {
+    background: none !important;
+  }
+}
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  body[data-theme="Glass"]:not(.fast, .mini)
+    :is(
+      footer,
+      nav,
+      #search,
+      aside,
+      dialog[open],
+      #panel23,
+      article .lyric-tools
+    ) {
+    --veil: rgba(22, 20, 40, 0.76);
+  }
+}

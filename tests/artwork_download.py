@@ -79,6 +79,7 @@ with sync_playwright() as pw, TemporaryDirectory() as tmp:
     p.wait_for_selector("body.artLyrics #lyricBackdrop.ready img")
     assert p.locator("#lyricBackdrop img").evaluate("i=>i.naturalWidth") == 448
     upload("lrc", lyric)
+    p.wait_for_selector(".line.on span")
     p.evaluate("window.originalLine = document.querySelector('.line.on')")
     click("toggle")
     p.wait_for_selector("footer [aria-label=Pause]")

@@ -12,6 +12,7 @@ component GlyphButton inherits Rectangle {
     width:38px;height:38px;border-radius:19px;border-color:#ffffff36;border-width:1px;
     background:btn.pressed?#ffffff46:btn.has-hover?#ffffff33:#ffffff1a;
     accessible-role:button;accessible-label:name;accessible-action-default=>{root.hit();}
+    animate background {duration:110ms;easing:ease-out;}
     Glyph {idx:root.idx;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;}
     btn:=TouchArea {mouse-cursor:MouseCursor.pointer;clicked=>{root.hit();}}
 }
@@ -22,7 +23,7 @@ component Chip inherits Rectangle {
     height:36px; min-width:40px; border-radius:18px;border-width:1px;border-color:active?#ffffff55:#ffffff20;
     background:active ? #fff : touch.has-hover ? #ffffff32 : #ffffff10;animate background {duration:130ms;}
     Text {text:root.label;color:root.active ? #221523 : #fff3fc;font-size:13px;font-weight:600;horizontal-alignment:center;vertical-alignment:center;}
-    touch:=TouchArea {clicked=>{root.hit();}}
+    touch:=TouchArea {mouse-cursor:MouseCursor.pointer;clicked=>{root.hit();}}
 }
 export struct LibraryEntry { title: string, artist: string }
 component Transport inherits Rectangle {
@@ -35,9 +36,12 @@ component Transport inherits Rectangle {
     accessible-label: key=="toggle"?(playing?"Pause":"Play"):(key=="next"?"Next":"Previous");
     accessible-action-default => {root.trigger();}
     background:hit.pressed?#ffffff45:hit.has-hover?#ffffff23:transparent;
+    animate background {duration:95ms;easing:ease-out;}
     Image {
         width: root.key=="toggle"?25px:26px; height:root.key=="toggle"?26px:20px;
         x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        opacity:hit.pressed ? 0.68 : 1;
+        animate opacity {duration:110ms;}
         source:root.key=="prev"?@image-url("prev.png"):root.key=="next"?@image-url("next.png"):root.playing?@image-url("pause.png"):@image-url("play.png");
     }
     hit:=TouchArea {mouse-cursor:MouseCursor.pointer;clicked=>{root.trigger();}}
@@ -50,15 +54,20 @@ component Tabs inherits Rectangle {
     property <int> index:page=="Library"?0:page=="Likes"?1:page=="Recent"?2:page=="Queue"?3:4;
     property <length> step:(self.width - 8px)/5;
     property <length> offset:min(4*self.step,max(0px,pointer.mouse-x - self.step/2 - 4px));
-    height:56px;border-radius:28px;background:#ffffff0e;border-color:#ffffff29;border-width:1px;
+    height:56px;border-radius:28px;background:#ffffff0f;border-color:#ffffff29;border-width:1px;
     Rectangle {
         x:4px + (pointer.pressed?root.offset:root.index * root.step);
         y:pointer.pressed?1px:4px;height:pointer.pressed?54px:48px;width:root.step;border-radius:26px;
-        background:pointer.pressed?#ffffff50:#ffffff23;border-width:1px;border-color:#ffffff29;
+        background:pointer.pressed?#ffffff42:#ffffff22;
+        border-width:1px;border-color:pointer.pressed?#ffffffaa:#ffffff42;
+        Rectangle {height:1px;x:14px;width:parent.width - 28px;background:@linear-gradient(90deg,#fff0,#ffffffb0,#fff0);}
+        animate background {duration:root.lite ? 0ms:110ms;}
+        animate y, height { duration:root.lite ? 0ms : 115ms;easing:ease-out; }
         animate x {duration:pointer.pressed || root.lite ? 0ms:320ms;easing:cubic-bezier(0.19,1.28,0.32,1);}
     }
     for name[i] in root.names: Glyph {
         idx:i;x:4px + (i+0.5)*root.step - self.width/2;y:9px;opacity:root.index==i?1:0.76;
+        animate opacity {duration:root.lite ? 0ms : 125ms;}
     }
     for name[i] in root.names: Text {
         x:4px + i * root.step; width:root.step;y:28px;height:20px;
@@ -82,6 +91,9 @@ export component Player inherits Window {
  in property <bool> has-art;
  in property <image> haze;
  in property <image> prism;
+ in property <image> frost;
+ callback sample-sheet();
+ callback discard-sheet();
  in property <image> prior;
  in property <bool> hold;
  in property <int> art-serial;
@@ -89,10 +101,11 @@ export component Player inherits Window {
  in property <bool> can-play;
  in-out property <bool> sheet;
  property <float> sheet-amount:sheet?1:0;
- animate sheet-amount {duration:root.motion;easing:cubic-bezier(0.19,1.18,0.35,1);}
+ animate sheet-amount {duration:root.lite?0ms:root.sheet?255ms:190ms;easing:cubic-bezier(0.19,1.04,0.35,1);}
+ changed sheet => { if !root.sheet { root.discard-sheet(); } }
  property <float> veil:root.hold?1:0;
  animate veil {duration:root.hold || root.lite?0ms:330ms;easing:ease-out;}
- property <duration> motion:root.lite?0ms:300ms;
+ property <duration> motion:root.lite?0ms:230ms;
  property <float> tween:root.flip?1:0;
  animate tween {duration:root.motion;easing:ease-out;}
  property <color> tone:root.palette; animate tone {duration:root.motion;}
@@ -165,7 +178,7 @@ export component Player inherits Window {
    }
    HorizontalLayout {spacing:16px;
      if !root.focus-mode && root.wide: Rectangle {
-       width:max(330px,root.space * 0.455);border-radius:26px;background:#201d305e;border-width:1px;border-color:#ffffff40;
+       width:max(330px,root.space * 0.455);border-radius:26px;background:#211e3440;border-width:1px;border-color:#ffffff40;
  Rectangle {y:0px;height:1px;width:parent.width - 62px;x:31px;background:@linear-gradient(90deg,#ffffff00,#ffffff80,#ffffff00);}
        VerticalLayout {padding:14px;spacing:9px;
           Tabs {page:root.page;lite:root.lite;choose(k)=>{root.act(k);}}
@@ -179,6 +192,7 @@ export component Player inherits Window {
           }
           ListView {for track[i] in root.tracks: Rectangle {
              height:root.page=="Music" && i==0 ? 72px:54px;border-radius:14px;background:i==root.selected ? #ffffff20 : row.has-hover ? #ffffff12 : transparent;
+             animate background { duration:root.lite ? 0ms : 95ms; easing:ease-out; }
              Rectangle {x:7px;y:(parent.height - self.height)/2;height:38px;width:38px;border-radius:10px;background:i==root.selected?root.tone:#ffffff0c;clip:true;
                  Text{text:i==root.selected?"♪":"\{i+1}";color:#fff9;font-size:13px;horizontal-alignment:center;vertical-alignment:center;}
                  if i==root.selected: Image {source:root.has-art?root.art:@image-url("dusk.jpg");width:parent.width;height:parent.height;image-fit:cover;}
@@ -227,7 +241,7 @@ export component Player inherits Window {
              Text {text:root.artist;color:#fffb;font-size:17px;overflow:elide;}
            }
            GlyphButton {idx:root.liked?8:7;name:root.liked?"Unlike":"Like";hit=>{root.act("like");}}
-           GlyphButton {idx:4;name:"Track options";hit=>{root.sheet=true;}}
+           GlyphButton {idx:4;name:"Track options";hit=>{root.sample-sheet();root.sheet=true;}}
          }
          Rectangle {height:42px;
            Text {horizontal-alignment:left;text:root.phrase==""?"Lyrics  ›":root.phrase+"  ›";font-size:16px;color:#fffd;overflow:elide;vertical-alignment:center;}
@@ -294,8 +308,9 @@ export component Player inherits Window {
      Text {width:110px;text:root.timecode;vertical-alignment:center;color:#fff;horizontal-alignment:right;}
    }
    Rectangle {height:62px;border-radius:31px;border-width:1px;border-color:#ffffff40;background:#ffffff10;clip:true;
-     if root.has-art && !root.lite && !root.black && root.prism.width > 0:Image {source:root.prism;width:parent.width;height:parent.height;image-fit:ImageFit.fill;opacity:0.96;}
-     Rectangle {x:34px;y:0px;width:parent.width - 68px;height:1px;background:#ffffff35;}
+     if root.has-art && !root.lite && !root.black && root.prism.width > 0:Image {source:root.prism;width:parent.width;height:parent.height;image-fit:ImageFit.fill;opacity:0.79;}
+     Rectangle {x:30px;y:0px;width:parent.width - 60px;height:1px;background:@linear-gradient(90deg,#fff1,#ffffffa6,#fff2,#e1ffff6f);}
+     Rectangle {x:30px;y:parent.height - 1px;width:parent.width - 60px;height:1px;background:@linear-gradient(90deg,#fff1,#fff0,#ffffff7a,#fff2);}
      HorizontalLayout {padding-left:12px;padding-right:12px;spacing:6px;alignment:space-between;
        if root.wide:Rectangle {width:min(240px,root.space * 0.24);clip:true;
          Rectangle {x:1px;y:9px;width:44px;height:44px;border-radius:14px;background:root.tone;clip:true;
@@ -326,10 +341,16 @@ export component Player inherits Window {
    }
  }
  if root.sheet-amount>0: Rectangle {
-   background:#06041188;TouchArea {clicked=>{root.sheet=false;}}
+   background:#060411.with-alpha(0.27 * min(1,root.sheet-amount));TouchArea {clicked=>{root.sheet=false;}}
    Rectangle {width:min(420px,root.width - 32px);height:337px;
      x:(parent.width - self.width)/2;y:root.height - (self.height + 18px)*root.sheet-amount + (handle.pressed?max(0px,handle.mouse-y - handle.pressed-y):0px);
-     border-radius:28px;border-color:#ffffff50;border-width:1px;background:#241e2a;
+     border-radius:28px;border-color:#ffffff57;border-width:1px;background:#1a1625aa;
+     if root.frost.width>0: Image {
+        width:parent.width;height:parent.height;image-fit:ImageFit.fill;source:root.frost;
+        opacity:max(0,min(1,(root.sheet-amount - 0.68)*3.2));
+     }
+     Rectangle {border-radius:28px;border-width:1px;border-color:#ffffff3e;background:#ffffff0a;}
+     Rectangle {x:26px;width:parent.width - 52px;height:1px;background:@linear-gradient(90deg,#ffffff0d,#ffffffb9,#ffffff19);}
      Rectangle {x:(parent.width - self.width)/2;y:13px;width:42px;height:4px;border-radius:2px;background:#fffb;}
      handle:=TouchArea {height:26px;y:0px;mouse-cursor:grab;
        pointer-event(ev)=>{if ev.kind==PointerEventKind.up && ev.button==PointerEventButton.left && self.mouse-y - self.pressed-y > 36px {root.sheet=false;}}
@@ -345,7 +366,8 @@ export component Player inherits Window {
             hit=>{root.sheet=false;root.act("DownloadSong");}}
        }
        for key[j] in ["like","Follow","ArtistRadio","Queue","Mixer"]: Rectangle {
-         height:40px;border-radius:8px;background:item.has-hover?#fff2:transparent;
+         height:40px;border-radius:12px;background:item.pressed?#fff4:item.has-hover?#fff2:transparent;
+         animate background {duration:root.lite?0ms:110ms;}
          Glyph {x:4px;y:10px;idx:[1,11,10,3,13][j];}
          Text {x:38px;text:[root.liked?"Unlike":"Like","Follow / unfollow artist","Artist radio","Playback queue","Mixer"][j];vertical-alignment:center;color:white;font-size:15px;}
          item:=TouchArea {mouse-cursor:MouseCursor.pointer;clicked=>{root.sheet=false;root.act(key);}}

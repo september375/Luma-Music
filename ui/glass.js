@@ -23,7 +23,7 @@ function displacement(w, h, r, rim, key) {
     return src;
   }
   const canvas = document.createElement("canvas");
-  const ratio = Math.min(1, 760 / Math.max(w, h), Math.sqrt(95000 / (w * h)));
+  const ratio = Math.min(0.8, 580 / Math.max(w, h), Math.sqrt(48000 / (w * h)));
   const width = (canvas.width = Math.ceil(w * ratio));
   const height = (canvas.height = Math.ceil(h * ratio));
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -77,7 +77,7 @@ function displacement(w, h, r, rim, key) {
   return src;
 }
 function lens(w, h, r, key) {
-  const rim = Math.min(24, r * 0.82);
+  const rim = Math.min(19, r * 0.78);
   const filter = svg("filter", {
     x: 0,
     y: 0,
@@ -99,7 +99,7 @@ function lens(w, h, r, key) {
     svg("feDisplacementMap", {
       in: "SourceGraphic",
       in2: "normal",
-      scale: rim * 1.65,
+      scale: rim * 1.47,
       xChannelSelector: "R",
       yChannelSelector: "G",
     }),
@@ -123,10 +123,17 @@ function refresh() {
   // Batch all layout reads before changing SVG definitions or styles.
   const sizes = [];
   for (const el of surfaces) {
+    if (!el.isConnected) continue;
     const w = el.offsetWidth,
       h = el.offsetHeight;
-    if (!w || !h) {
+    if (!w || !h || w * h > 330000) {
       sizes.push({ el });
+      continue;
+    }
+    const prev = el.style.getPropertyValue("--refraction");
+    if (prev && el.dataset.lensBox === w + "x" + h) {
+      for (const [key, value] of filters)
+        if (prev === "url(#" + value.id + ")") used.add(key);
       continue;
     }
     const radius = getComputedStyle(el).borderTopLeftRadius;
@@ -150,6 +157,7 @@ function refresh() {
       filters.set(key, filter);
     }
     used.add(key);
+    el.dataset.lensBox = w + "x" + h;
     const value = "url(#" + filter.id + ")";
     if (el.style.getPropertyValue("--refraction") !== value)
       el.style.setProperty("--refraction", value);
@@ -160,16 +168,55 @@ function refresh() {
       filters.delete(key);
     }
 }
+// Measure the real header once per size change. Never force a layout on
+// scroll, even if Android changes the font scale or the display rotates.
+const head = document.querySelector("header");
+const main = document.querySelector("main");
+if (head && main && typeof ResizeObserver !== "undefined") {
+  const measure = new ResizeObserver(([entry]) => {
+    const h = entry.borderBoxSize?.[0]?.blockSize || head.offsetHeight;
+    if (h) main.style.setProperty("--headroom", Math.ceil(h) + "px");
+  });
+  measure.observe(head);
+}
+let still;
+function glide(event) {
+  const b = document.body;
+  if (
+    b.dataset.theme !== "Glass" ||
+    b.classList.contains("fast") ||
+    b.classList.contains("leanGlass") ||
+    document.hidden
+  )
+    return;
+  if (
+    !event.target.matches?.(
+      "article, .rail, dialog, #panel23, .chips25, .pulse23",
+    )
+  )
+    return;
+  if (!still) b.classList.add("gliding");
+  clearTimeout(still);
+  still = setTimeout(() => {
+    still = 0;
+    b.classList.remove("gliding");
+  }, 135);
+}
+document.addEventListener("scroll", glide, { capture: true, passive: true });
+
 export function syncGlass() {
   if (!supported) return;
   const body = document.body;
   if (
     document.hidden ||
     body.dataset.theme !== "Glass" ||
-    body.classList.contains("fast")
+    body.classList.contains("fast") ||
+    body.classList.contains("leanGlass")
   ) {
     clearTimeout(resizeTimer);
-
+    clearTimeout(still);
+    still = 0;
+    body.classList.remove("gliding");
     observer?.disconnect();
     for (const el of surfaces) el.style.removeProperty("--refraction");
     surfaces.clear();
@@ -210,7 +257,7 @@ export function syncGlass() {
       surfaces.delete(el);
     }
   for (const el of document.querySelectorAll(
-    "aside,footer,nav,nav .lens,#search,.shortcuts button,.greeting .pill,.for-you,.record-head,dialog[open],.deck-title button",
+    "aside,footer,nav,#search,.shortcuts button:first-child,.greeting .pill,.record-head,dialog[open],.lyric-tools",
   )) {
     if (!surfaces.has(el)) {
       surfaces.add(el);

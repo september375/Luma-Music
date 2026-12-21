@@ -1,6 +1,6 @@
-# Luma Native 2.5.1 preview
+# Luma Native 2.5.2 preview
 
-Click **Luma** to open Speed dial, the gear for desktop settings and the three dots over the artwork for track actions. The play and shuffle icons beside the heading start the current list. See LUMA-2.5.1.md for the new menus and limits.
+Click **Luma** to open Speed dial, the gear for desktop settings and the three dots over the artwork for track actions. The play and shuffle icons beside the heading start the current list. See LUMA-2.5.2.md for the new glass effects. Lite mode skips refraction and large transitions.
 
 Extract the Windows ZIP and start Luma-Native.exe. It uses Rust, Slint software rendering and Rodio audio. There is no Chromium, Java helper or WebView in this executable. The preview is unsigned. The native library is separate from your existing Luma library. You can keep both installations.
 

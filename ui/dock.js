@@ -1,4 +1,4 @@
-import { spring } from "./motion.js";
+import { spring, reveal } from "./motion.js";
 // Keep the playing surface independent of browsing history and list scroll.
 export function installDock({
   nav,
@@ -23,8 +23,33 @@ export function installDock({
   const main = document.querySelector("article");
   const mobile = matchMedia("(max-width:760px) and (min-height:521px)");
   let mark = 0;
+  let morph;
   function fold(on) {
-    document.body.classList.toggle("fold24", on);
+    const body = document.body;
+    if (body.classList.contains("fold24") === on) return;
+    body.classList.toggle("fold24", on);
+    morph?.cancel();
+    const ms = duration();
+    if (!ms || !mobile.matches || active || !bar.classList.contains("loaded"))
+      return;
+    morph = bar.animate(
+      [
+        {
+          transform:
+            "translate3d(0," +
+            (on ? -66 : 66) +
+            "px,0) scale(" +
+            (on ? 1.06 : 0.91) +
+            ")",
+          opacity: 0.8,
+        },
+        { transform: "translate3d(0,0,0) scale(1)", opacity: 1 },
+      ],
+      {
+        duration: Math.min(ms * 0.72, 235),
+        easing: "cubic-bezier(.2,.8,.21,1)",
+      },
+    );
   }
   main.addEventListener(
     "scroll",
@@ -121,18 +146,18 @@ export function installDock({
     Object.assign(shared.img.style, shared.frame(n));
     shared.art.style.opacity = cap((n - 0.52) * 2.6, 1);
   }
-  function select(index) {
+  function select(index, snap = false) {
     mark = main.scrollTop;
     fold(false);
     if (
       index >= 0 &&
-      index !== current &&
+      (index !== current || snap) &&
       duration() &&
       lens.offsetWidth &&
       !active
     ) {
       const from = new DOMMatrixReadOnly(getComputedStyle(lens).transform).m41;
-      const to = index * lens.getBoundingClientRect().width;
+      const to = index * lens.offsetWidth;
       tabSlide?.cancel();
       tabSlide = spring(
         lens,
@@ -150,7 +175,7 @@ export function installDock({
       );
     }
     if (index >= 0) current = index;
-    nav.style.setProperty("--tab", current);
+    lens.style.setProperty("--tab", current);
     tabs.forEach((t, i) => {
       t.classList.toggle("selected", i === current);
       if (i === current) t.setAttribute("aria-current", "page");
@@ -175,6 +200,12 @@ export function installDock({
     artworkId = track().id;
     clearTimeout(fadeTimer);
     sheet.innerHTML = markup;
+    if (change && expanded)
+      reveal(
+        sheet.querySelector(".deck-title .label"),
+        duration() * 0.72,
+        "cover",
+      );
     const target = sheet.querySelector(".deck-art img");
     if (prev && duration() && change && target) {
       const layer = new Image();
@@ -305,7 +336,9 @@ export function installDock({
       (!track() || (host === sheet && !e.target.closest(".grip,.deck-art")))
     )
       return;
-    const rect = tabs[0].getBoundingClientRect();
+    const rect = host === nav ? tabs[0].getBoundingClientRect() : null;
+    const touched =
+      host === nav ? tabs.indexOf(e.target.closest("button")) : -1;
     active = {
       host,
       id: e.pointerId,
@@ -313,8 +346,8 @@ export function installDock({
       y: e.clientY,
       last: e.clientY,
       t: e.timeStamp,
-      step: rect.width || nav.clientWidth / 5,
-      origin: current,
+      step: rect ? rect.width || nav.clientWidth / 5 : 0,
+      origin: touched < 0 ? current : touched,
       speed: 0,
       axis: "",
     };
@@ -339,6 +372,7 @@ export function installDock({
       g.host.setPointerCapture(e.pointerId);
       if (g.axis === "sheet") {
         prepare();
+        document.body.classList.add("movingSheet");
         sheet.style.transitionDuration = "0ms";
         g.height = sheet.getBoundingClientRect().height;
         g.offset = new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42;
@@ -349,32 +383,47 @@ export function installDock({
     if (g.axis === "tabs") {
       if (document.body.classList.contains("fold24")) {
         fold(false);
-        g.step = tabs[0].getBoundingClientRect().width;
-        g.origin = 0;
+        const first = tabs[0].getBoundingClientRect();
+        g.step = first.width;
+        g.origin = (g.x - first.left) / g.step - 0.5;
       }
       g.pos = cap(g.origin + dx / g.step, tabs.length - 1);
-      nav.style.setProperty("--tab", g.pos);
-      tabs.forEach((b, i) =>
-        b.classList.toggle("selected", i === Math.round(g.pos)),
-      );
     } else if (g.axis === "sheet") {
       if (e.timeStamp > g.t)
         g.speed = (e.clientY - g.last) / (e.timeStamp - g.t);
       g.t = e.timeStamp;
       g.last = e.clientY;
       g.pos = cap(g.offset + dy, g.height);
+    } else {
+      g.pos = cap(dx + 120, 240) * 0.32 - 38.4;
+    }
+    // Keep the latest position and flick velocity, but paint once per frame.
+    if (!g.frame) g.frame = requestAnimationFrame(() => paintDrag(g));
+  }
+  function paintDrag(g) {
+    g.frame = 0;
+    if (active !== g) return;
+    if (g.axis === "tabs") {
+      lens.style.setProperty("--tab", g.pos);
+      const nearest = Math.round(g.pos);
+      if (g.highlight !== nearest) {
+        tabs.forEach((b, i) => b.classList.toggle("selected", i === nearest));
+        g.highlight = nearest;
+      }
+    } else if (g.axis === "sheet") {
       followCover(g.pos);
       sheet.style.transform = "translate3d(0," + g.pos + "px,0)";
     } else {
-      g.host.style.setProperty(
-        "--swipe",
-        cap(dx + 120, 240) * 0.32 - 38.4 + "px",
-      );
+      g.host.style.setProperty("--swipe", g.pos + "px");
     }
   }
   function end(e, cancel = false) {
     const g = active;
     if (!g || g.id !== e.pointerId) return;
+    if (g.frame) {
+      cancelAnimationFrame(g.frame);
+      paintDrag(g);
+    }
     active = null;
     nav.classList.remove("holding");
     if (!g.axis) return;
@@ -382,9 +431,10 @@ export function installDock({
     if (g.axis === "tabs") {
       const index = cancel ? current : Math.round(g.pos);
       const changed = index !== current;
-      select(index);
+      select(index, true);
       if (changed) run(tabs[index].dataset.do);
     } else if (g.axis === "sheet") {
+      document.body.classList.remove("movingSheet");
       const v = e.timeStamp - g.t < 85 ? g.speed : 0;
       const flick = Math.abs(v) > 0.58 && Math.abs(g.y - e.clientY) > 24;
       settle(
@@ -399,6 +449,14 @@ export function installDock({
       );
     } else {
       g.host.style.removeProperty("--swipe");
+      const tile =
+        g.host === bar
+          ? bar.querySelector(".summary")
+          : sheet.querySelector(".deck-art .art");
+      if (duration() && tile && Math.abs(g.pos) > 1)
+        spring(tile, duration() * 0.78, (n) => ({
+          translate: g.pos * (1 - n) + "px 0",
+        }));
       const x = e.clientX - g.x;
       if (!cancel && Math.abs(x) >= 72) run(x < 0 ? "next" : "prev");
     }

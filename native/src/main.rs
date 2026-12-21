@@ -860,6 +860,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let _guard = rt.enter();
     let p = Player::new()?;
+    glass::attach(&p);
     let (tx, rx) = mpsc::channel();
     let file = if benchmark {
         std::env::temp_dir().join("luma-test-library.json")

@@ -120,9 +120,15 @@ fn tab_drag_and_swipe() {
     drag(195., 635., 64., 635.);
     drag(665., 251., 786., 251.);
     assert_eq!(actions.borrow().as_slice(), ["Recent", "next", "prev"]);
+    glass::attach(&p);
+    drag(939., 365., 939., 365.);
+    assert!(p.get_sheet());
+    assert_eq!(p.get_frost().size().width, 210);
+    p.set_sheet(false);
     p.set_lite(true);
     drag(939., 365., 939., 365.);
     assert!(p.get_sheet());
+    assert_eq!(p.get_frost().size().width, 0);
     slint::platform::update_timers_and_animations();
     w.draw_if_needed(|r| {
         r.render(&mut pixels, 1000);
