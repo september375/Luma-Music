@@ -21,6 +21,32 @@ export function artwork(url) {
   return "";
 }
 
+// Ask known image hosts for their larger square variant when available.
+// Leave signed URLs, unrelated paths and non-square crops unchanged.
+export function artSources(t, size = 0) {
+  const original = artwork(t.cover),
+    preview = artwork(t.art);
+  if (!size) return [preview || original].filter(Boolean);
+  const source = original || preview;
+  if (!source) return [];
+  const u = new URL(source);
+  if (!u.search && !u.hash) {
+    if (/\.(ggpht\.com|googleusercontent\.com)$/.test(u.hostname)) {
+      u.pathname = u.pathname
+        .replace(/=w(\d+)-h(\d+)(?=-|$)/, (all, w, h) =>
+          w === h ? "=w" + size + "-h" + size : all,
+        )
+        .replace(/=s\d+(?=-|$)/, "=s" + size);
+    } else if (size >= 1024 && u.hostname.endsWith(".ytimg.com")) {
+      u.pathname = u.pathname.replace(
+        /^(\/(?:vi|vi_webp)\/[\w-]{11}\/)(?:mq|hq|sd)?default(\.(?:jpg|webp))$/,
+        "$1maxresdefault$2",
+      );
+    }
+  }
+  return [...new Set([u.href, original, preview].filter(Boolean))];
+}
+
 export async function browseMusic({ mode, q, page }, controller) {
   const data = await call("music_browse", { mode, q, page });
   if (controller.signal.aborted) throw new Error("Cancelled");
@@ -29,7 +55,7 @@ export async function browseMusic({ mode, q, page }, controller) {
 
 export async function streamSources(id) {
   if (!isMusicId(id) || isLegacy(id))
-    throw Error("Search for this song on YouTube Music.");
+    throw Error("Search again for this song.");
   const formats = await call("music_audio", { id: id.slice(3) });
   const probe = new Audio();
   const byCodec = new Map();
@@ -139,3 +165,52 @@ export async function feedAudio(a, source, signal, progress) {
   }
 }
 
+// Use an independent transfer. Never reuse the player buffer or persist its URL.
+export async function downloadAudio(id, signal, progress) {
+  if (isLegacy(id)) throw Error("Search for this song again to download it.");
+  const sources = await streamSources(id);
+  let failure;
+  for (const source of sources.filter(nativeSource)) {
+    if (signal.aborted) break;
+    const type = source.mime.split(";")[0].trim();
+    const ext = {
+      "audio/mp4": "m4a",
+      "audio/webm": "webm",
+      "audio/ogg": "ogg",
+      "audio/mpeg": "mp3",
+      "audio/wav": "wav",
+    }[type];
+    if (!ext) continue;
+    const chunks = [];
+    let total = 0;
+    try {
+      for await (const chunk of audioParts(source, signal)) {
+        if (!total) {
+          const head = String.fromCharCode(...chunk.subarray(0, 12));
+          if (
+            !(ext === "m4a"
+              ? head.slice(4, 8) === "ftyp"
+              : ext === "webm"
+                ? head.startsWith("\x1a\x45\xdf\xa3")
+                : ext === "ogg"
+                  ? head.startsWith("OggS")
+                  : ext === "wav"
+                    ? head.startsWith("RIFF") && head.endsWith("WAVE")
+                    : head.startsWith("ID3") ||
+                      (chunk[0] === 255 && (chunk[1] & 224) === 224))
+          )
+            throw Error("Invalid audio response.");
+        }
+        chunks.push(chunk);
+        total += chunk.byteLength;
+        progress(Math.floor((100 * total) / source.size));
+      }
+      if (!signal.aborted && total === source.size)
+        return { blob: new Blob(chunks, { type }), ext };
+    } catch (err) {
+      failure = err;
+    }
+  }
+  if (signal.aborted) throw Error("Download cancelled.");
+  throw failure || Error("This song has no supported download up to 12 MiB.");
+}

@@ -5,7 +5,9 @@ mod beats;
 mod bench;
 #[cfg(windows)]
 mod desktop;
+mod download;
 mod dsp;
+mod glass;
 #[path = "../../src-tauri/src/innertube.rs"]
 mod innertube;
 mod locker;
@@ -25,7 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::task::JoinHandle;
-const ART_PX: u32 = 448;
+mod artwork;
 type Tracks = Vec<Value>;
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
@@ -70,8 +72,9 @@ enum Event {
     Ready(u64, Result<audio::Prepared, String>),
     Warm(u64, audio::Prepared),
     Lines(u64, Vec<lyrics::Line>),
-    Art(u64, Vec<u8>),
+    Art(u64, artwork::Cover),
     Library(Tracks),
+    Saved(Result<PathBuf, String>),
 }
 struct State {
     remote: Option<remote::Remote>,
@@ -94,12 +97,14 @@ struct State {
     vol: f32,
     serial: u64,
     search: u64,
+    detail: String,
     jobs: Vec<JoinHandle<()>>,
     browse: Option<JoinHandle<()>>,
     repeat: bool,
     shuffle: bool,
     timer: Option<Instant>,
     last_line: Option<usize>,
+    downloading: bool,
     warming: bool,
     warm: Option<audio::Prepared>,
     joined: Option<(f32, f32)>,
@@ -136,6 +141,18 @@ impl State {
         self.items = tracks;
         p.set_flip(!p.get_flip());
         p.set_page(page.into());
+        p.set_heading(
+            match page {
+                "Release" | "Artist" | "Playlist" if !self.detail.is_empty() => {
+                    self.detail.as_str()
+                }
+                "Music" => "Top results",
+                "Desk" => "Settings",
+                _ => page,
+            }
+            .into(),
+        );
+        p.set_can_play(self.items.iter().any(|t| text(t, "kind") == "Music"));
         p.set_tracks(ModelRc::new(Rows(self.items.clone())));
         self.select(p);
     }
@@ -168,7 +185,7 @@ impl State {
         let id = self.search;
         let m = self.music.clone();
         let tx = self.tx.clone();
-        p.set_status("Searching YouTube Music…".into());
+        p.set_status("Searching…".into());
         self.browse = Some(tokio::spawn(async move {
             let mode = if kind == "Radio" { "Music" } else { &kind };
             let data = m.browse(mode, &q, "").await.map(|mut v| {
@@ -226,8 +243,28 @@ impl State {
         p.set_timing("".into());
         p.set_song(text(&track, "title").into());
         p.set_artist(text(&track, "artist").into());
+        // Retain at most one previous texture while decoding the next cover.
+        p.set_art_serial(id as i32);
+        if p.get_has_art() && !p.get_lite() {
+            p.set_prior(p.get_art());
+            p.set_hold(true);
+        } else if p.get_lite() {
+            p.set_hold(false);
+            p.set_prior(Default::default());
+        }
         p.set_has_art(false);
         p.set_art(Default::default());
+        if p.get_hold() {
+            let weak = p.as_weak();
+            Timer::single_shot(Duration::from_millis(1500), move || {
+                if let Some(ui) = weak.upgrade() {
+                    if ui.get_art_serial() == id as i32 && !ui.get_has_art() {
+                        ui.set_hold(false);
+                        ui.set_prior(Default::default());
+                    }
+                }
+            });
+        }
         p.set_status(if continuing { "" } else { "Preparing audio…" }.into());
         p.set_playing(continuing);
         self.total = track["duration"].as_f64().unwrap_or(0.) as f32;
@@ -249,77 +286,15 @@ impl State {
         self.jobs.push(tokio::spawn(async move {
             let _ = tx.send(Event::Lines(id, lyrics::load(&http, &t).await));
         }));
-        let url = text(&track, "art").to_string();
-        if let Some(path) = track["path"].as_str() {
-            let path = path.to_owned();
-            let tx = self.tx.clone();
-            self.jobs.push(tokio::task::spawn_blocking(move || {
-                use lofty::prelude::*;
-                let Ok(file) = lofty::read_from_path(path) else {
-                    return;
-                };
-                let Some(pic) = file
-                    .primary_tag()
-                    .or_else(|| file.first_tag())
-                    .and_then(|t| t.pictures().first())
-                else {
-                    return;
-                };
-                if pic.data().len() > 4_000_000 {
-                    return;
-                }
-                let mut reader = image::ImageReader::new(std::io::Cursor::new(pic.data()));
-                let mut limits = image::Limits::default();
-                limits.max_image_width = Some(2400);
-                limits.max_image_height = Some(2400);
-                reader.limits(limits);
-                if let Ok(img) = reader
-                    .with_guessed_format()
-                    .and_then(|r| r.decode().map_err(std::io::Error::other))
-                {
-                    let _ = tx.send(Event::Art(
-                        id,
-                        img.thumbnail_exact(ART_PX, ART_PX).to_rgb8().into_raw(),
-                    ));
-                }
-            }));
-        } else if reqwest::Url::parse(&url).is_ok_and(|u| {
-            u.scheme() == "https"
-                && u.host_str().is_some_and(|h| {
-                    h.ends_with(".ggpht.com")
-                        || h.ends_with(".ytimg.com")
-                        || h.ends_with(".googleusercontent.com")
-                })
-        }) {
-            let tx = self.tx.clone();
-            let http = self.http.clone();
-            self.jobs.push(tokio::spawn(async move {
-                let Ok(mut r) = http.get(url).send().await else {
-                    return;
-                };
-                let mut bytes = vec![];
-                while let Ok(Some(chunk)) = r.chunk().await {
-                    if bytes.len() + chunk.len() > 512000 {
-                        return;
-                    }
-                    bytes.extend_from_slice(&chunk)
-                }
-                let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
-                let mut limits = image::Limits::default();
-                limits.max_image_width = Some(1024);
-                limits.max_image_height = Some(1024);
-                reader.limits(limits);
-                if let Ok(pic) = reader
-                    .with_guessed_format()
-                    .and_then(|r| r.decode().map_err(std::io::Error::other))
-                {
-                    let _ = tx.send(Event::Art(
-                        id,
-                        pic.thumbnail_exact(ART_PX, ART_PX).to_rgb8().into_raw(),
-                    ));
-                }
-            }));
-        }
+        let limit = if p.get_lite() { 768 } else { 1536 };
+        // Limit simultaneous decodes during a rapid sequence of skips.
+        let tx = self.tx.clone();
+        let http = self.http.clone();
+        self.jobs.push(tokio::spawn(async move {
+            if let Some(art) = artwork::load(&track, &http, limit).await {
+                let _ = tx.send(Event::Art(id, art));
+            }
+        }));
     }
     fn next(&mut self, p: &Player, auto: bool) {
         let n = self.queue.len();
@@ -369,6 +344,66 @@ impl State {
             return;
         }
         match k {
+            "DownloadSong" => {
+                if self.downloading {
+                    p.set_status("A download is already running.".into());
+                    return;
+                }
+                let Some(track) = self.queue.get(self.index).cloned() else {
+                    p.set_status("Choose a song first.".into());
+                    return;
+                };
+                let (music, tx) = (self.music.clone(), self.tx.clone());
+                self.downloading = true;
+                p.set_status("Downloading to Music › Luma…".into());
+                tokio::spawn(async move {
+                    let _ = tx.send(Event::Saved(download::song(music, track).await));
+                });
+            }
+            "SpeedDial" => {
+                self.search += 1;
+                let mut rows = vec![];
+                for t in self
+                    .recent
+                    .iter()
+                    .chain(self.likes.iter())
+                    .chain(self.library.iter())
+                {
+                    if text(t, "kind") == "Music"
+                        && !rows.iter().any(|v: &Value| v["id"] == t["id"])
+                    {
+                        rows.push(t.clone());
+                        if rows.len() == 12 {
+                            break;
+                        }
+                    }
+                }
+                self.display(p, "Speed dial", rows);
+                p.set_status("From your history, favorites and library".into());
+            }
+            "StartList" | "RandomList" => {
+                let tracks: Tracks = self
+                    .items
+                    .iter()
+                    .filter(|x| text(x, "kind") == "Music")
+                    .cloned()
+                    .collect();
+                if tracks.is_empty() {
+                    return;
+                }
+                self.queue = tracks;
+                self.shuffle = k == "RandomList";
+                let index = if self.shuffle {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .subsec_nanos() as usize
+                        % self.queue.len()
+                } else {
+                    0
+                };
+                self.play(p, index);
+            }
             "Library" | "Recent" | "Likes" | "Queue" => {
                 self.search += 1;
                 self.display_shared(
@@ -493,6 +528,7 @@ impl State {
                     } else if text(t, "kind") == "MusicSearch" {
                         self.query(p, "Music".into(), text(t, "id").to_owned())
                     } else if text(t, "kind") != "Music" {
+                        self.detail = text(t, "title").to_owned();
                         self.query(p, text(t, "kind").into(), text(t, "id").into())
                     } else {
                         self.search += 1;
@@ -529,6 +565,25 @@ impl State {
                     self.display(p, &k, tracks)
                 }
             },
+            Event::Saved(result) => {
+                self.downloading = false;
+                match result {
+                    Ok(path) => {
+                        let mut saved = Vec::new();
+                        scan(&path, &mut saved, 0);
+                        if let Some(track) = saved.pop() {
+                            if !self.library.iter().any(|t| t["id"] == track["id"]) {
+                                Rc::make_mut(&mut self.library).push(track);
+                            }
+                            if p.get_page() == "Library" {
+                                self.action(p, "Library");
+                            }
+                        }
+                        p.set_status("Saved to Music › Luma".into());
+                    }
+                    Err(e) => p.set_status(e.into()),
+                }
+            }
             Event::Library(tracks) => {
                 self.library = Rc::new(tracks);
                 if p.get_page() == "Library" {
@@ -600,36 +655,44 @@ impl State {
                     p.set_after(row.text.as_str().into())
                 }
             }
-            Event::Art(id, bytes) if id == self.serial => {
-                let mut rgb = [0u32; 3];
-                for chunk in bytes.chunks_exact(3) {
-                    for n in 0..3 {
-                        rgb[n] += chunk[n] as u32;
-                    }
-                }
-                let [r, g, b] = rgb.map(|x| (x / (ART_PX * ART_PX)) as u8);
+            Event::Art(id, art) if id == self.serial => {
+                let [r, g, b] = art.palette;
                 p.set_palette(slint::Color::from_rgb_u8(r, g, b));
-                if let Some(img) = image::RgbImage::from_raw(ART_PX, ART_PX, bytes.clone()) {
-                    let haze =
-                        image::imageops::resize(&img, 8, 8, image::imageops::FilterType::Triangle);
-                    let blur = image::imageops::resize(
-                        &haze,
-                        96,
-                        96,
-                        image::imageops::FilterType::Triangle,
-                    );
-                    p.set_haze(slint::Image::from_rgb8(slint::SharedPixelBuffer::<
-                        slint::Rgb8Pixel,
+                p.set_haze(slint::Image::from_rgb8(slint::SharedPixelBuffer::<
+                    slint::Rgb8Pixel,
+                >::clone_from_slice(
+                    art.haze.as_raw(), 96, 96
+                )));
+                if !p.get_lite() {
+                    p.set_prism(slint::Image::from_rgba8(slint::SharedPixelBuffer::<
+                        slint::Rgba8Pixel,
                     >::clone_from_slice(
-                        blur.as_raw(), 96, 96
+                        &glass::bevel(&art.haze),
+                        384,
+                        30,
                     )));
-                    p.set_has_art(true);
+                } else {
+                    p.set_prism(Default::default());
                 }
                 p.set_art(slint::Image::from_rgb8(slint::SharedPixelBuffer::<
                     slint::Rgb8Pixel,
                 >::clone_from_slice(
-                    &bytes, ART_PX, ART_PX
-                )))
+                    art.pixels.as_raw(),
+                    art.pixels.width(),
+                    art.pixels.height(),
+                )));
+                p.set_has_art(true);
+                if p.get_hold() {
+                    p.set_hold(false);
+                    let weak = p.as_weak();
+                    Timer::single_shot(Duration::from_millis(410), move || {
+                        if let Some(ui) = weak.upgrade() {
+                            if ui.get_art_serial() == id as i32 {
+                                ui.set_prior(Default::default());
+                            }
+                        }
+                    });
+                }
             }
             Event::Seek(v) => {
                 if let Some(a) = &self.audio {
@@ -811,6 +874,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| serde_json::from_slice(&v).ok())
         .unwrap_or(json!({}));
     let mut s = State {
+        downloading: false,
         remote: None,
         grid: None,
         blend_speed: 1.,
@@ -840,6 +904,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vol: 0.75,
         serial: 0,
         search: 0,
+        detail: String::new(),
         jobs: vec![],
         browse: None,
         repeat: false,

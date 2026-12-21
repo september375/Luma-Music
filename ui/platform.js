@@ -117,52 +117,141 @@ export async function exportList(items) {
     setTimeout(() => URL.revokeObjectURL(a.href), 500);
   }
 }
-export async function cover(blob, id) {
+// Keep the list and grid thumbnails separate from the player master.
+const MASTER = 2048;
+async function renderCover(blob, onlyMaster = false) {
   if (blob.size > 16000000) throw Error("Choose a cover below 16 MB.");
-  const image = new Image(),
-    url = URL.createObjectURL(blob);
-  image.src = url;
+  const external = typeof blob === "string";
+  const img = new Image(),
+    url = external ? blob : URL.createObjectURL(blob);
+  let deadline;
+  if (external) {
+    img.crossOrigin = "anonymous";
+    img.referrerPolicy = "no-referrer";
+    deadline = setTimeout(() => img.removeAttribute("src"), 3500);
+  }
+  const c = document.createElement("canvas");
   try {
-    await image.decode();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-  const c = document.createElement("canvas"),
-    ctx = c.getContext("2d");
-  const s = Math.min(image.width, image.height);
-  let color;
-  for (const w of [1, 144, 640]) {
-    c.width = c.height = w;
-    ctx.drawImage(
-      image,
-      (image.width - s) / 2,
-      (image.height - s) / 2,
-      s,
-      s,
-      0,
-      0,
-      w,
-      w,
-    );
-    if (w === 1) {
-      const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
-      color =
-        "#" +
-        rgb
-          .map((n) =>
-            Math.min(255, Math.round(72 + n * 0.85))
-              .toString(16)
-              .padStart(2, "0"),
-          )
-          .join("");
-    } else
-      await media(
-        id + ":" + w,
-        await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.87)),
+    img.src = url;
+    await img.decode();
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    if (!side) throw Error("Empty artwork.");
+    const ctx = c.getContext("2d");
+    const render = (w) => {
+      c.width = c.height = w;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(
+        img,
+        (img.naturalWidth - side) / 2,
+        (img.naturalHeight - side) / 2,
+        side,
+        side,
+        0,
+        0,
+        w,
+        w,
       );
+    };
+    async function jpeg(w, quality) {
+      render(w);
+      const data = await new Promise((ok) =>
+        c.toBlob(ok, "image/jpeg", quality),
+      );
+      if (!data) throw Error("Unable to save this artwork.");
+      return data;
+    }
+    // Reuse square originals without an additional lossy encoding pass.
+    const keep =
+      !external &&
+      side <= MASTER &&
+      img.naturalWidth === img.naturalHeight &&
+      blob.size <= 8_000_000 &&
+      /^image\/(png|jpeg|webp)$/i.test(blob.type);
+    const full = keep ? blob : await jpeg(Math.min(side, MASTER), 0.96);
+    if (onlyMaster) return { full };
+    const tile = side === 640 ? full : await jpeg(640, 0.94);
+    const thumb = await jpeg(144, 0.91);
+    render(1);
+    const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    const color =
+      "#" +
+      rgb
+        .map((n) =>
+          Math.min(255, Math.round(72 + n * 0.85))
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("");
+    return { full, tile, thumb, color };
+  } finally {
+    clearTimeout(deadline);
+    if (!external) URL.revokeObjectURL(url);
+    c.width = c.height = 0;
+    img.removeAttribute("src");
   }
+}
+
+export async function cover(blob, id) {
+  const { full, tile, thumb, color } = await renderCover(blob);
+  // All sizes of a replacement must refer to the same photo.
+  const dbh = await db;
+  await new Promise((resolve, reject) => {
+    const tx = dbh.transaction("media", "readwrite"),
+      store = tx.objectStore("media");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || Error("Artwork could not be saved."));
+    store.put(thumb, id + ":144");
+    store.put(tile, id + ":640");
+    store.put(full, id + ":full");
+  });
   return color;
 }
+
+function frontPicture(pictures = []) {
+  const front = pictures.filter((pic) => /front/i.test(pic.type || ""));
+  const choices = front.length ? front : pictures;
+  return choices
+    .filter((p) => p.data?.length && p.data.length <= 16_000_000)
+    .sort((a, b) => b.data.length - a.data.length)[0];
+}
+
+// Existing imports retain their original audio in IndexedDB. Upgrade only
+// when the listener opens a large view, never during library enumeration.
+export async function masterCover(id, track) {
+  const fallback = () => media(id + ":640");
+  try {
+    const original = await media(id + ":full");
+    if (original) return original;
+    if (track?.file && track.id === id && !track.custom) {
+      const audio = await media(id);
+      if (audio instanceof Blob && audio.size) {
+        const { parseBlob } = await import("music-metadata");
+        const tags = await parseBlob(audio, { duration: false });
+        const pic = frontPicture(tags.common.picture);
+        if (pic) {
+          const { full } = await renderCover(
+            new Blob([pic.data], { type: pic.format }),
+            true,
+          );
+          // A missing cache entry must never recreate a removed song.
+          const dbh = await db;
+          const tx = dbh.transaction("media", "readwrite"),
+            store = tx.objectStore("media");
+          const found = store.getKey(id);
+          found.onsuccess = () => {
+            if (found.result === id) store.put(full, id + ":full");
+          };
+          return full;
+        }
+      }
+    }
+  } catch {
+    /* The original import may be from a different device. */
+  }
+  return (await fallback()) || media(id + ":144");
+}
+
 export async function song(file) {
   if (file.size > 134217728 || !file.size)
     throw Error("Choose nonempty audio under 128 MiB.");
@@ -172,7 +261,7 @@ export async function song(file) {
     throw Error("Unsupported audio file");
   const id = crypto.randomUUID(),
     tags = m?.common || {},
-    picture = tags.picture?.[0];
+    picture = frontPicture(tags.picture);
   const track = {
     id,
     file: file.name,

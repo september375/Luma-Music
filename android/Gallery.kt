@@ -31,9 +31,9 @@ class Gallery(private val activity: MainActivity) {
             val pin = shortcut
             thread(name = "Luma photo") {
                 try {
-                    val photo = square(uri, if (pin) 192 else 640)
+                    val photo = square(uri, if (pin) 192 else 2048)
                     val data = if (pin) "" else ByteArrayOutputStream().use {
-                        check(photo.compress(Bitmap.CompressFormat.JPEG, 92, it))
+                        check(photo.compress(Bitmap.CompressFormat.JPEG, 96, it))
                         Base64.encodeToString(it.toByteArray(), Base64.NO_WRAP)
                     }
                     activity.runOnUiThread {
@@ -75,19 +75,25 @@ class Gallery(private val activity: MainActivity) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val edge = maxOf(info.size.width, info.size.height)
-                decoder.setTargetSampleSize(maxOf(1, edge / (size * 2)))
+                val shortEdge = minOf(info.size.width, info.size.height)
+                val ratio = minOf(1.0, size.toDouble() / shortEdge, 3072.0 / edge)
+                decoder.setTargetSize(maxOf(1, (info.size.width * ratio).toInt()), maxOf(1, (info.size.height * ratio).toInt()))
             }
         } else {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             opts.inJustDecodeBounds = false
             opts.inSampleSize = 1
-            while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > size * 2) opts.inSampleSize *= 2
+            while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > minOf(3072, size * 2)) opts.inSampleSize *= 2
             requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) })
         }
         val side = minOf(image.width, image.height)
         val crop = Bitmap.createBitmap(image, (image.width-side)/2, (image.height-side)/2, side, side)
-        return Bitmap.createScaledBitmap(crop, size, size, true)
+        if (crop !== image) image.recycle()
+        if (side <= size) return crop
+        val result = Bitmap.createScaledBitmap(crop, size, size, true)
+        if (result !== crop) crop.recycle()
+        return result
     }
 
     private fun confirm(photo: Bitmap) {

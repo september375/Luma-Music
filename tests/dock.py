@@ -61,10 +61,12 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as temp:
     touch('Move',(x+dest)/2,y)
     touch('Move',dest,y)
     assert p.locator('.home-view').count()
+    p.wait_for_selector('nav.holding [data-do="nav:3"].selected')
     assert p.locator('nav.holding .selected').get_attribute('data-do')=='nav:3'
     touch('End')
     p.wait_for_selector('.row')
     drag('nav .selected',106,0,'Cancel')
+    p.wait_for_selector('nav:not(.holding)')
     assert p.locator('nav .selected').get_attribute('data-do')=='nav:3'
     p.evaluate('document.querySelector("article").scrollTop=65')
     pos=p.evaluate('document.querySelector("article").scrollTop')
@@ -94,6 +96,33 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as temp:
     shot('Desktop')
     p.keyboard.press('Escape')
     p.wait_for_selector('#deck',state='hidden')
+    # Luma 2.5. Search a setting, open a track menu, and drag to dismiss.
+    p.set_viewport_size({'width':390,'height':844})
+    click('nav:10')
+    p.fill('#findSetting','Performance mode')
+    assert p.locator('.settingGroup:visible').count()==1
+    assert p.locator('[data-pref=fast]').is_visible()
+    p.fill('#findSetting','no-matching-setting-xyz')
+    assert p.locator('#nothing25').is_visible()
+    click('nav:0')
+    p.locator('.chips25 [data-do="dial:Added"]').click()
+    assert p.locator('.speed25 button').count()>=3
+    click('nav:3')
+    assert p.locator('.shortcuts button').first.bounding_box()['height']<62
+    p.locator('article [data-do^="menu:"]').first.click()
+    p.wait_for_selector('dialog[open] .menuTrack')
+    p.wait_for_timeout(400)
+    drag('.sheetHandle',0,156,'Cancel')
+    assert p.locator('dialog').is_visible()
+    p.wait_for_timeout(400)
+    drag('.sheetHandle',0,216)
+    p.wait_for_selector('dialog',state='hidden')
+    p.wait_for_function('document.querySelectorAll(".travelling-cover").length===0')
+    p.emulate_media(reduced_motion='reduce')
+    p.click("footer .summary")
+    assert p.locator('#deck.raised').count()
+    assert not p.locator('.travelling-cover').count()
+    p.keyboard.press('Escape')
     assert not errors,errors
     print("Dock drag, cancellation, swipe, position, PC and keyboard passed")
     b.close()

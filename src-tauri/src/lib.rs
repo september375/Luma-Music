@@ -34,7 +34,7 @@ async fn music_browse(
     let client = music.inner().clone();
     tauri::async_runtime::spawn(async move { client.browse(&mode, &q, &page).await })
         .await
-        .map_err(|_| "Could not connect to YouTube Music.")?
+        .map_err(|_| "Could not complete the search.")?
 }
 
 #[tauri::command]

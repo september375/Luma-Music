@@ -40,6 +40,16 @@ pub fn run(
     render();
     rss("2500 tracks");
     if let Some(file) = file {
+        // Pass the demo file's embedded art through the real palette and glass pipeline.
+        if let Some(cover) = artwork::embedded(&file, 1536) {
+            println!(
+                "Decoded cover {} x {}",
+                cover.pixels.width(),
+                cover.pixels.height()
+            );
+            s.event(p, Event::Art(s.serial, cover));
+            assert!(p.get_has_art());
+        }
         let source = rodio::Decoder::new(std::io::BufReader::new(fs::File::open(file)?))?;
         p.set_song("After midnight".into());
         p.set_artist("Luma  /  Test signal".into());
@@ -110,5 +120,14 @@ fn tab_drag_and_swipe() {
     drag(195., 635., 64., 635.);
     drag(665., 251., 786., 251.);
     assert_eq!(actions.borrow().as_slice(), ["Recent", "next", "prev"]);
+    p.set_lite(true);
+    drag(939., 365., 939., 365.);
+    assert!(p.get_sheet());
+    slint::platform::update_timers_and_animations();
+    w.draw_if_needed(|r| {
+        r.render(&mut pixels, 1000);
+    });
+    drag(854., 240., 854., 240.);
+    assert!(!p.get_sheet());
     p.hide().unwrap();
 }

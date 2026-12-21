@@ -1,11 +1,12 @@
-# Luma Native 2.4 preview
+# Luma Native 2.5.1 preview
 
-See LUMA-2.4.md for the new menus and limits.
+Click **Luma** to open Speed dial, the gear for desktop settings and the three dots over the artwork for track actions. The play and shuffle icons beside the heading start the current list. See LUMA-2.5.1.md for the new menus and limits.
 
 Extract the Windows ZIP and start Luma-Native.exe. It uses Rust, Slint software rendering and Rodio audio. There is no Chromium, Java helper or WebView in this executable. The preview is unsigned. The native library is separate from your existing Luma library. You can keep both installations.
 
 ## Playing music
 
+- Select **Download** from Now Playing or the three-dot menu. Completed files appear in your Music folder under Luma and in Library. The online option accepts unrestricted M4A streams up to 12 MiB. Existing files are never overwritten.
 - Place audio files in your Music folder and restart, or drag files or a folder onto the executable in Explorer. Luma scans up to 100,000 tracks, five folders deep. File names in the form Artist - Title give the best display.
 - Press Enter in the search field for YouTube Music tracks. Enter a query and click Albums, Artists or Playlists to search those categories. Select a row to open it. Online audio depends on the service returning a supported, unrestricted audio-only MP4/AAC stream of at most 12 MiB. It decodes from a progressively filled temporary file. Formats requiring the final index may need the whole download. Tracks that require authentication may fail.
 - Lyrics load automatically during online track preparation. The request sends title, artist, album and duration when available to LRCLIB. Local tracks look for a matching .lrc file beside the audio. For example, put Sky.lrc next to Sky.mp3. Use Focus for a larger view.

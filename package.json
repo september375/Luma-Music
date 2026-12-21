@@ -1,6 +1,6 @@
 {
   "name": "luma-music",
-  "version": "2.4.0",
+  "version": "2.5.1",
   "description": "",
   "scripts": {
     "test": "npm run ui && node --test tests/*.test.js",

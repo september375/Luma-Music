@@ -10,6 +10,10 @@ import {
 } from "./listening.js";
 import { call } from "./platform.js";
 import { listen } from "@tauri-apps/api/event";
+import fontLicense from "luma-font-license";
+import iconsLicense from "../docs/Material-Icons-LICENSE.txt";
+import { menuMotion } from "./motion.js";
+import { rounded } from "./glyphs.js";
 import { syncGlass } from "./glass.js";
 import {
   remember,
@@ -19,7 +23,13 @@ import {
   playlistId,
   matchSong,
 } from "./collections.js";
-import { artwork, browseMusic, isMusicId, isLegacy } from "./innertube.js";
+import {
+  artSources,
+  downloadAudio,
+  browseMusic,
+  isMusicId,
+  isLegacy,
+} from "./innertube.js";
 import { rank, normalize } from "./search.js";
 import { onBackButtonPress, exit } from "@tauri-apps/api/app";
 import {
@@ -78,6 +88,7 @@ import {
   load,
   persist,
   cover,
+  masterCover,
   song,
   media,
   pick,
@@ -90,6 +101,16 @@ const $ = (x) => document.querySelector(x),
 const article = $("article"),
   search = $("#search"),
   dialog = $("dialog");
+const enterMenu = menuMotion(
+  dialog,
+  () =>
+    s.pref.fast ||
+    s.pref.battery ||
+    matchMedia("(prefers-reduced-motion:reduce)").matches
+      ? 0
+      : 3 * s.pref.motion,
+  syncGlass,
+);
 const esc = (v) =>
   String(v ?? "")
     .replaceAll("&", "&amp;")
@@ -99,7 +120,15 @@ const esc = (v) =>
     .replaceAll("'", "&#39;");
 const iconCache = new Map();
 function icon(i) {
-  if (!iconCache.has(i)) iconCache.set(i, svgMarkup(i));
+  if (!iconCache.has(i))
+    iconCache.set(
+      i,
+      rounded.has(i)
+        ? '<svg class="material" viewBox="0 0 24 24" aria-hidden="true">' +
+            rounded.get(i) +
+            "</svg>"
+        : svgMarkup(i),
+    );
   return iconCache.get(i);
 }
 const svgMarkup = (i) =>
@@ -232,7 +261,16 @@ function saveNow() {
   s.searchHistory = [...recentQueries];
   s.online = ids([...keep].filter(isMusicId));
   const data = JSON.stringify(s);
-  chain = chain.then(() => persist(data)).catch(toast);
+  chain = chain
+    .then(() => persist(data))
+    .then(
+      () => true,
+      (err) => {
+        toast(err);
+        return false;
+      },
+    );
+  return chain;
 }
 function save() {
   clearTimeout(saveTimer);
@@ -263,7 +301,18 @@ const player = new Player(
     save();
     bar();
     theme();
-    if (["Recently Played", "Lyrics", "Playback Queue"].includes(view)) draw();
+    // Play/pause should not rebuild hundreds of lines or recenter a manual scroll.
+    if (
+      view === "Lyrics" &&
+      renderedLyrics === player.current &&
+      renderedLyrics
+    ) {
+      const button = $('.lyric-tools [data-do="toggle"]');
+      if (button) button.innerHTML = icon(player.playing ? Pause : Play);
+      syncLyricArt();
+      lyricClock();
+    } else if (["Recently Played", "Lyrics", "Playback Queue"].includes(view))
+      draw();
     else highlight();
   },
   tick,
@@ -271,12 +320,14 @@ const player = new Player(
   (id) => local.get(id),
   (id, percent) => {
     if (percent !== undefined) return;
-    for (const row of all(".row.buffering,.home-song.buffering")) {
+    for (const row of all(
+      ".row.buffering,.home-song.buffering,.speed25 button.buffering",
+    )) {
       row.classList.remove("buffering");
       row.removeAttribute("aria-busy");
     }
     if (!id) return;
-    for (const row of all(".row,.home-song")) {
+    for (const row of all(".row,.home-song,.speed25 button")) {
       if (row.dataset.id === id) {
         row.classList.add("buffering");
         row.setAttribute("aria-busy", "true");
@@ -309,7 +360,7 @@ async function ambience() {
   style.removeProperty("--ambience");
   $("#deck").style.removeProperty("--wash");
   if (!key) return;
-  const blob = await media(key + ":144");
+  const blob = await media((player.current?.custom || key) + ":144");
   if (!blob || lastCover !== key) return;
   const img = new Image();
   img.src = URL.createObjectURL(blob);
@@ -343,6 +394,10 @@ function theme() {
   r.setProperty("--accent", (p.auto && player.current?.color) || p.accent);
   r.setProperty("--glass", p.glass / 100);
   r.setProperty("--blur", p.fast ? "0px" : p.blur * 0.5 + "px");
+  r.setProperty(
+    "--cover-fade",
+    p.fast || p.battery ? "0ms" : Math.min(320, p.motion * 2) + "ms",
+  );
   r.setProperty("--speed", p.fast ? "0s" : p.motion * 2.5 + "ms");
   document.documentElement.style.fontSize = p.scale * 0.15 + "px";
 }
@@ -369,9 +424,11 @@ function navigation() {
       track: deckTrack,
       render: now,
       run,
-      motion: () => (s.pref.fast ? 0 : Math.min(400, s.pref.motion * 3.3)),
+      motion: () =>
+        s.pref.fast || s.pref.battery ? 0 : Math.min(400, s.pref.motion * 3.3),
       refresh() {
         watch($("#deck"));
+        syncGlass();
         tick();
         spectrum();
         lyricClock();
@@ -440,23 +497,97 @@ function back() {
   go(v, a, false);
 }
 function art(t, large = false) {
-  if (t?.custom)
-    return (
-      '<span class="art"><img data-key="' + esc(t.custom) + ':144"></span>'
-    );
   if (!t) return '<img class="logo" src="logo.svg" alt="">';
-  if (isMusicId(t.id) || ["Artist", "Playlist", "Release"].includes(t.kind)) {
-    const src = artwork(large && !s.pref.fast ? t.cover || t.art : t.art);
-    return `<span class="art">${icon(Music2)}${src ? `<img alt="" referrerpolicy="no-referrer" data-cover="${esc(src)}">` : ""}</span>`;
+  const full = large === "full";
+  const size = full ? 2048 : large ? 640 : 0;
+  const online =
+    isMusicId(t.id) || ["Artist", "Playlist", "Release"].includes(t.kind);
+  let attributes = "";
+  const cached = online && isMusicId(t.id) && !t.custom && large && songCopy(t);
+  const offlineArt = cached?.downloaded && cached.color && cached.id;
+  if (!t.custom && online && !offlineArt) {
+    const [first, ...fallback] = artSources(t, size);
+    if (first)
+      attributes =
+        'data-cover="' +
+        esc(first) +
+        '" data-backups="' +
+        esc(JSON.stringify(fallback)) +
+        '" referrerpolicy="no-referrer"';
+  } else {
+    const id = t.custom || offlineArt || (t.color && t.id);
+    if (id)
+      attributes =
+        'data-key="' +
+        esc(id) +
+        ":" +
+        (full ? "full" : large ? 640 : 144) +
+        '"';
   }
-  const key =
-    t.art || (t.color && t.id + ":" + (large && !s.pref.fast ? 640 : 144));
-
   const hue = [...String(t.title || t.name)].reduce(
     (h, c) => (h * 19 + c.charCodeAt(0)) % 360,
     13,
   );
-  return `<span class="art" style="--h:${hue}">${icon(t.name ? ListMusic : Music2)}${key ? `<img alt="" data-key="${esc(key)}">` : ""}</span>`;
+  return (
+    '<span class="art" style="--h:' +
+    hue +
+    '">' +
+    icon(t.name ? ListMusic : Music2) +
+    (attributes
+      ? '<img alt="" decoding="async" ' +
+        attributes +
+        (full ? ' fetchpriority="high"' : "") +
+        ">"
+      : "") +
+    "</span>"
+  );
+}
+
+function onlineArt(img) {
+  const backup = JSON.parse(img.dataset.backups || "[]");
+  const next = () => {
+    if (!img.isConnected || !img.dataset.visible) return;
+    if (backup.length) img.src = backup.shift();
+    else {
+      img.removeAttribute("src");
+      img.onload = img.onerror = null;
+    }
+  };
+  img.onerror = next;
+  img.onload = () => {
+    if (img.naturalWidth <= 120 && backup.length) next();
+    else img.onload = img.onerror = null;
+  };
+  img.src = img.dataset.cover;
+}
+
+// Keep a stable image element while the lyric lines or play state repaint.
+let lyricArtKey = "";
+function syncLyricArt() {
+  const t =
+    view === "Lyrics" &&
+    (window.LumaAudio || /Android/i.test(navigator.userAgent))
+      ? player.current
+      : null;
+  const key = t
+    ? JSON.stringify([t.id, t.custom, t.color, t.art, t.cover])
+    : "";
+  if (key === lyricArtKey) return;
+  lyricArtKey = key;
+  const layer = $("#lyricBackdrop");
+  layer.replaceChildren();
+  layer.classList.remove("ready");
+  document.body.classList.remove("artLyrics");
+  if (!t) return;
+  layer.innerHTML = art(t, "full");
+  const img = layer.querySelector("img");
+  if (!img) return layer.replaceChildren();
+  img.addEventListener("load", () => {
+    if (!img.isConnected || key !== lyricArtKey || !img.naturalWidth) return;
+    layer.classList.add("ready");
+    document.body.classList.add("artLyrics");
+  });
+  watch(layer);
 }
 const urls = new Map(),
   waiting = new Set(),
@@ -491,12 +622,37 @@ async function loadArt(img) {
   try {
     let task = urls.get(k);
     if (task) urls.delete(k);
-    else task = media(k).then((b) => (b ? URL.createObjectURL(b) : ""));
+    else {
+      const id = k.slice(0, -5);
+      task = (k.endsWith(":full") ? masterCover(id, byId(id)) : media(k)).then(
+        (b) => (b ? URL.createObjectURL(b) : ""),
+      );
+    }
     urls.set(k, task);
+    if (k.endsWith(":full")) {
+      const masters = [...urls.keys()].filter((key) => key.endsWith(":full"));
+      for (const old of masters.slice(0, -2)) {
+        urls
+          .get(old)
+          .then((u) => {
+            if (u) URL.revokeObjectURL(u);
+          })
+          .catch(() => {});
+        urls.delete(old);
+      }
+    }
     trimArt(s.pref.fast ? 10 : constrained ? 15 : 24);
     const u = await task;
-    if (img.isConnected && img.dataset.key === k && img.dataset.visible && u)
+    if (img.isConnected && img.dataset.key === k && img.dataset.visible && u) {
+      if (k.endsWith(":full"))
+        img.onerror = () => {
+          img.onerror = null;
+          img.dataset.key = k.slice(0, -5) + ":640";
+          waiting.add(img);
+          drain();
+        };
       img.src = u;
+    }
   } catch {
     urls.delete(k);
   }
@@ -510,11 +666,11 @@ const observer = new IntersectionObserver(
         delete img.dataset.visible;
         img.removeAttribute("src");
       } else if (!img.hasAttribute("src")) {
+        img.dataset.visible = "1";
         if (img.dataset.cover) {
-          img.src = img.dataset.cover;
+          onlineArt(img);
           continue;
         }
-        img.dataset.visible = "1";
         waiting.add(img);
       }
     }
@@ -549,11 +705,11 @@ function empty(head, msg, action = "") {
   return `<section class="empty">${icon(AudioLines)}<h2>${esc(head)}</h2><p>${esc(msg)}</p>${action}</section>`;
 }
 const add = pill("import", Plus, "Import music", "primary");
-function rows(tracks, order = false) {
+function rows(tracks, order = false, first = 0) {
   collection = tracks.map((t) => t.id);
   return (
     tracks
-      .slice(0, rowLimit)
+      .slice(first, rowLimit)
       .map(
         (t, i) =>
           `<div class="row" data-id="${t.id}" ${order ? 'draggable="true" data-index="' + i + '"' : ""}>${order ? icon(GripVertical) : ""}<button data-do="track:${t.id}">${art(t)}${label(t)}</button>${order ? btn("up:" + i, ArrowUp, "Move up") + btn("down:" + i, ArrowDown, "Move down") : ""}<small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
@@ -620,6 +776,66 @@ function songShelf(key, title, tracks) {
       .join(""),
   );
 }
+let dialChoice = "For you";
+function speedDial(recent, liked) {
+  const newSongs = s.tracks.slice(-8).reverse();
+  const first = [
+    ...new Map(
+      [...recent, ...liked, ...newSongs].map((t) => [t.id, t]),
+    ).values(),
+  ];
+  const groups = Object.entries({
+    "For you": first,
+    Recent: recent,
+    Favorites: liked,
+    Added: newSongs,
+    "Up next": ids(
+      s.queue.slice(
+        Math.max(0, s.queue.indexOf(s.id) + 1),
+        Math.max(0, s.queue.indexOf(s.id) + 1) + 8,
+      ),
+    ),
+  })
+    .map(([key, tracks]) => [
+      key,
+      tracks.filter((t) => !isLegacy(t.id)).slice(0, 8),
+    ])
+    .filter(([, tracks]) => tracks.length);
+  if (!groups.length) return "";
+  const [choice, songs] =
+    groups.find(([key]) => key === dialChoice) || groups[0];
+  homeRows.set("dial", songs);
+  return (
+    '<section class="quick25"><div class="chips25" aria-label="Speed dial filters">' +
+    groups
+      .map(
+        ([name]) =>
+          '<button data-do="dial:' +
+          name +
+          '" aria-pressed="' +
+          (choice === name) +
+          '">' +
+          name +
+          "</button>",
+      )
+      .join("") +
+    '</div><h2>Speed dial</h2><div class="speed25">' +
+    songs
+      .map(
+        (t, i) =>
+          '<button data-do="listen:dial:' +
+          i +
+          '" data-id="' +
+          esc(t.id) +
+          '">' +
+          art(t) +
+          label(t) +
+          "</button>",
+      )
+      .join("") +
+    "</div></section>"
+  );
+}
 function home() {
   const hour = new Date().getHours();
   const greeting =
@@ -629,13 +845,15 @@ function home() {
   const start = Math.max(0, s.queue.indexOf(s.id) + 1);
   const playlists = s.lists.slice(0, 12).map((t) => card(t, "list:" + t.id));
   const spotlight = recent.find((t) => !isLegacy(t.id)) || s.tracks[0];
-  const feature24 = spotlight
-    ? `<button class="spotlight" data-do="play:${esc(spotlight.id)}">
-  ${art(spotlight, true)}<span class="spot-copy"><small>${recent[0] ? "Listen again" : "From your library"}</small>${label(spotlight)}</span><span class="spot-play">${icon(Play)}</span></button>`
-    : "";
-  return `<div class="home-view"><div class="hero greeting"><h1>${greeting}</h1><div>${btn("import", Plus, "Import music", "Import", "pill")}${btn("nav:1", Compass, "Discover", "Discover", "pill")}</div></div>
+  const feature24 =
+    spotlight && recent.length + s.tracks.length < 4
+      ? `<button class="spotlight" data-do="play:${esc(spotlight.id)}">
+  ${art(spotlight, "full")}<span class="spot-copy"><small>${recent[0] ? "Listen again" : "From your library"}</small>${label(spotlight)}</span><span class="spot-play">${icon(Play)}</span></button>`
+      : "";
+  return `<div class="home-view"><div class="hero greeting"><h1><img class="mark25" alt="" src="logo.svg">${greeting}</h1><div>${btn("import", Plus, "Import music", "Import", "pill")}${btn("nav:1", Compass, "Discover", "Discover", "pill")}</div></div>
  ${(s.pins || []).length ? '<div class="actions">' + s.pins.map((v, i) => pill("xPinOpen:" + i, v.kind == "artist" ? Mic2 : Disc3, v.name)).join("") + "</div>" : ""}
  ${feature24}
+ ${speedDial(recent, loved)}
  ${pulseHome()}
  ${songShelf("recent", "Recently played", recent.length === 1 && s.tracks.length > 1 ? [] : recent)}
  ${recent.length < 2 ? songShelf("fresh", "Recently added", s.tracks.slice(-14).reverse()) : ""}
@@ -780,7 +998,28 @@ function localPage() {
           ),
       )
     );
-  let head = view === "Library" ? shortcuts([4, 5, 6, 7, 8, 9]) : "";
+  let head = view === "Library" ? shortcuts([6, 5, 4, 7, 8, 9]) : "";
+  const savedLists =
+    view === "Library" && s.lists.length
+      ? shelf(
+          "library-lists",
+          "Playlists",
+          s.lists
+            .slice(0, 12)
+            .map((p) =>
+              card(
+                {
+                  ...p,
+                  description:
+                    p.description ||
+                    p.ids.length + (p.ids.length === 1 ? " track" : " tracks"),
+                },
+                "list:" + p.id,
+              ),
+            )
+            .join(""),
+        )
+      : "";
   if (view === "Mix") {
     const p = list();
     if (!p)
@@ -797,6 +1036,7 @@ function localPage() {
   )
     return (
       head +
+      savedLists +
       empty(
         "Start your library",
         "Choose audio from this device. Your files stay local.",
@@ -823,9 +1063,44 @@ function localPage() {
               : s.tracks;
   if (view === "Mix")
     return head + '<div id="playlist-results">' + trackTable(tracks) + "</div>";
-  return head + trackTable(tracks);
+  if (tracks.length && (view === "artist" || view === "album")) {
+    const t = tracks.find((v) => v.color || v.art) || tracks[0];
+    head =
+      view === "artist"
+        ? portrait(art(t, "full"), arg)
+        : albumIntro(
+            t,
+            arg,
+            t.artist,
+            tracks.length + (tracks.length === 1 ? " track" : " tracks"),
+          );
+    const tools =
+      view === "artist"
+        ? btn(
+            "followArtist",
+            Star,
+            s.follows.includes(arg) ? "Unfollow artist" : "Follow artist",
+            "",
+            s.follows.includes(arg) ? "chosen" : "",
+          )
+        : btn("artist:" + t.artist, Mic2, "View artist");
+    return (
+      head +
+      playStrip(
+        "all",
+        "mix",
+        tools,
+        view === "album" ? "Play album" : "Play all",
+      ) +
+      "<h2>" +
+      (view === "album" ? "Tracks" : "Songs") +
+      "</h2>" +
+      rows(tracks)
+    );
+  }
+  return head + trackTable(tracks, savedLists);
 }
-function trackTable(tracks) {
+function trackTable(tracks, beforeRows = "") {
   if (!tracks.length) {
     collection = [];
     return empty(
@@ -844,6 +1119,7 @@ function trackTable(tracks) {
     tracks.length +
     (tracks.length === 1 ? " track" : " tracks") +
     "</small></div>" +
+    beforeRows +
     rows(
       tracks,
       view === "Playback Queue" || (view === "Mix" && !filter.trim()),
@@ -863,25 +1139,45 @@ function stopQuery() {
   cancelAnimationFrame(typingFrame);
   generation++;
 }
+function topResult(t, code) {
+  return (
+    '<h2>Top result</h2><div class="hit25 row" data-id="' +
+    esc(t.id) +
+    '"><button data-do="' +
+    esc(code) +
+    '">' +
+    art(t) +
+    label({
+      ...t,
+      artist: [t.artist, clock(t.duration)].filter(Boolean).join(" · "),
+    }) +
+    "</button>" +
+    btn("top:" + code, Play, "Play top result", "", "primary") +
+    btn("enqueue:" + t.id, ListEnd, "Add top result to queue") +
+    btn("menu:" + t.id, Ellipsis, "Track options") +
+    "</div>"
+  );
+}
 function searchBody() {
   const q = phrase();
   if (!q)
-    return recentQueries.length
-      ? (s.artistHistory?.length
-          ? '<h2>Recent artist searches</h2><div class="actions">' +
-            s.artistHistory.map((v, i) => feature("Artist:" + i, v)).join("") +
-            "</div>"
-          : "") +
-          '<h2>Recent searches</h2><div class="actions">' +
+    return (
+      (recentQueries.length
+        ? (s.artistHistory?.length
+            ? '<h2>Recent artist searches</h2><div class="actions">' +
+              s.artistHistory
+                .map((v, i) => feature("Artist:" + i, v))
+                .join("") +
+              "</div>"
+            : "") +
+          '<h2>Recent searches</h2><div class="recent25">' +
           recentQueries
             .map((text, i) => pill("recent:" + i, History, text))
             .join("") +
           btn("forgetSearch", Trash2, "Clear recent searches") +
           "</div>"
-      : empty(
-          "Find your next track",
-          "Search songs, artists, albums and playlists. Press Enter to search immediately.",
-        );
+        : "") + shelf("browse", "Browse by mood", landscapes)
+    );
   const found = rank(s.tracks, q);
   const norm = normalize(q);
   const mixes = norm
@@ -899,8 +1195,13 @@ function searchBody() {
   if (found.length) {
     const original = rowLimit;
     if (mode !== "Library") rowLimit = Math.min(4, original);
+    const best = mode === "Library" || !native;
     localResults +=
-      "<h2>On this device · " + found.length + "</h2>" + rows(found);
+      (best ? topResult(found[0], "track:" + found[0].id) : "") +
+      (found.length > Number(best)
+        ? "<h2>On this device · " + found.length + "</h2>"
+        : "") +
+      rows(found, false, Number(best));
     rowLimit = original;
   }
   if (mode === "Library")
@@ -998,6 +1299,37 @@ function albumCard(t, action) {
     .join(" · ");
   return card({ ...t, artist: sub }, action);
 }
+function portrait(image, title) {
+  return (
+    '<div class="artist23 portrait25">' +
+    image +
+    "<strong>" +
+    esc(title) +
+    "</strong></div>"
+  );
+}
+function playStrip(play, shuffle, third, title) {
+  return (
+    '<div class="strip25">' +
+    btn(shuffle, Shuffle, "Shuffle") +
+    btn(play, Play, title, "", "primary") +
+    third +
+    "</div>"
+  );
+}
+function albumIntro(t, title, artist, details) {
+  return (
+    '<section class="record-head album25">' +
+    art(t, "full") +
+    "<div><h2>" +
+    esc(title) +
+    "</h2><strong>" +
+    esc(artist) +
+    "</strong><p>" +
+    esc(details) +
+    "</p></div></section>"
+  );
+}
 function collectionHead() {
   if (view === "Discover") return discoverHeader();
   if (view === "Artist") {
@@ -1005,13 +1337,24 @@ function collectionHead() {
       .slice(0, 12)
       .map((a, i) => albumCard(a, "release:" + i))
       .join("");
+    const portraitTrack =
+      arg?.cover || arg?.art ? arg : releases[0] || remote[0] || arg;
+    const following = s.follows.includes(arg?.title);
     return (
-      (artwork(arg?.cover || arg?.art || releases[0]?.art)
-        ? '<div class="artist23"><img alt="" src="' +
-          esc(artwork(arg?.cover || arg?.art || releases[0]?.art)) +
-          '"><strong>' +
-          esc(arg?.title || "Artist") +
-          "</strong></div>"
+      portrait(art(portraitTrack, "full"), arg?.title || "Artist") +
+      (remote.length
+        ? playStrip(
+            "remote:0",
+            "shuffleRemote",
+            btn(
+              "followArtist",
+              Star,
+              following ? "Unfollow artist" : "Follow artist",
+              "",
+              following ? "chosen" : "",
+            ),
+            "Play all",
+          )
         : "") +
       (covers ? shelf("records", "Albums & singles", covers) : "") +
       '<div class="actions">' +
@@ -1030,9 +1373,24 @@ function collectionHead() {
     ]
       .filter(Boolean)
       .join(" · ");
-    return `<section class="record-head">${art(arg, true)}<div><small>YOUTUBE MUSIC</small><h2>${esc(arg.artist || "")}</h2><p>${esc(sub)}</p></div></section>`;
+    return (
+      albumIntro(arg, arg.title, arg.artist, sub) +
+      (remote.length
+        ? playStrip(
+            "remote:0",
+            "shuffleRemote",
+            btn("saveMix", ListMusic, "Save as playlist"),
+            "Play album",
+          )
+        : "")
+    );
   }
-  return "<h2>YouTube Music · Songs</h2>";
+  if (view === "Search" && remote[0]?.kind === "Music")
+    return (
+      topResult(remote[0], "remote:0") +
+      (remote.length > 1 ? "<h2>More songs</h2>" : "")
+    );
+  return "<h2>Songs</h2>";
 }
 function resultsBody() {
   if (view === "Discover" && !discoverySeeds().length) return discoverHeader();
@@ -1040,32 +1398,27 @@ function resultsBody() {
     view !== "Discography" && (view !== "Search" || mode === "Music");
   const html = music
     ? collectionHead() +
-      (remote.length && ["Playlist", "Artist", "Release"].includes(view)
+      (remote.length && ["Playlist", "Artist"].includes(view)
         ? '<div class="actions">' +
-          pill(
-            "remote:0",
-            Play,
-            view === "Release"
-              ? "Play album"
-              : next
-                ? "Play loaded songs"
-                : "Play all",
-            "primary",
-          ) +
-          pill(
-            "saveMix",
-            ListMusic,
-            view === "Release" ? "Save as playlist" : "Save loaded songs",
-          ) +
+          (view === "Playlist"
+            ? pill(
+                "remote:0",
+                Play,
+                next ? "Play loaded songs" : "Play all",
+                "primary",
+              ) + pill("shuffleRemote", Shuffle, "Shuffle")
+            : "") +
+          pill("saveMix", ListMusic, "Save loaded songs") +
           "</div>"
         : "") +
       remote
-        .map(
-          (t, i) =>
-            `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${view === "Release" ? '<span class="track-no">' + esc(t.number || i + 1) + "</span>" : art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
+        .map((t, i) =>
+          view === "Search" && !i && t.kind === "Music"
+            ? ""
+            : `<div class="row" data-id="${t.id}"><button data-do="remote:${i}">${view === "Release" ? '<span class="track-no">' + esc(t.number || i + 1) + "</span>" : art(t)}${label(t)}</button><small>${clock(t.duration)}</small>${btn("menu:" + t.id, Ellipsis, "Track options")}</div>`,
         )
         .join("")
-    : "<h2>YouTube Music · " +
+    : "<h2>" +
       esc(view === "Discography" ? "Discography" : mode) +
       "</h2>" +
       grid(
@@ -1413,7 +1766,8 @@ function setSleep(minutes) {
 }
 const pendingLyrics = new WeakMap(),
   lyricError = new WeakMap();
-let karaokeFrame,
+let renderedLyrics,
+  karaokeFrame,
   wordNodes = [],
   activeWords = [],
   wordIndex = -1;
@@ -1485,6 +1839,7 @@ function showWords(time) {
       block: "center",
       behavior:
         s.pref.fast ||
+        s.pref.battery ||
         !s.pref.motion ||
         matchMedia("(prefers-reduced-motion: reduce)").matches
           ? "instant"
@@ -1495,10 +1850,14 @@ function showWords(time) {
   while (index + 1 < activeWords.length && activeWords[index + 1].t <= time)
     index++;
   if (index !== wordIndex) {
-    wordNodes.forEach(
-      (n, i) =>
-        (n.className = i < index ? "sung" : i === index ? "singing" : ""),
-    );
+    // An ordinary word boundary changes just two spans. Seeks can span many.
+    for (
+      let i = Math.max(0, Math.min(index, wordIndex));
+      i <= Math.max(index, wordIndex);
+      i++
+    )
+      wordNodes[i].className =
+        i < index ? "sung" : i === index ? "singing" : "";
     wordIndex = index;
   }
   if (index >= 0) {
@@ -1507,18 +1866,27 @@ function showWords(time) {
         100,
         Math.max(0, (100 * (time - w.t)) / Math.max(0.01, w.end - w.t)),
       );
-    wordNodes[index].style.setProperty("--fill", Math.round(pct) + "%");
+    const fill = Math.round(pct) + "%";
+    const style = wordNodes[index].style;
+    if (style.getPropertyValue("--fill") !== fill)
+      style.setProperty("--fill", fill);
   }
 }
 function lyricClock() {
   cancelAnimationFrame(karaokeFrame);
   if (view !== "Lyrics" || document.hidden || !player.playing || dock?.open)
     return;
+  const interval =
+    s.pref.fast || s.pref.battery
+      ? 80
+      : !s.pref.motion || matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? 40
+        : 1000 / 60;
   let last = -100;
   function frame(now) {
     if (view !== "Lyrics" || document.hidden || !player.playing || dock?.open)
       return;
-    if (now - last >= (s.pref.fast ? 80 : 32)) {
+    if (now - last >= interval - 0.8) {
       showWords(player.a?.lyricTime ?? player.time);
       last = now;
     }
@@ -1614,11 +1982,18 @@ player.onTrack = (a) => {
   };
 };
 function draw() {
+  document.body.dataset.view = view;
+  renderedLyrics = view === "Lyrics" ? player.current : null;
+  syncLyricArt();
+  const settingsQuery =
+    view === "Settings" ? $("#findSetting")?.value || "" : "";
   document.body.classList.toggle("cinema22", view === "Lyrics");
   clearTimeout(homeTimer);
   homeRows.clear();
   collection = [];
-  if (view === "Lyrics") activeLine = -1;
+  activeLine = wordIndex = -1;
+  activeWords = [];
+  wordNodes = [];
   const title = ["Artist", "Playlist", "Release", "Discography"].includes(view)
     ? arg.title
     : view === "Mix"
@@ -1648,6 +2023,15 @@ function draw() {
             : view === "Listening room"
               ? studio()
               : localPage());
+  if (view === "Search") {
+    const selected = article.querySelector(".filters .primary");
+    if (selected)
+      selected.parentNode.scrollLeft = Math.max(
+        0,
+        selected.offsetLeft - selected.parentNode.clientWidth / 2,
+      );
+  }
+  if (view === "Settings") groupSettings(settingsQuery);
   drawSide();
   if (view === "Home") {
     arrangeHome();
@@ -1673,7 +2057,7 @@ function draw() {
   tick();
 }
 function highlight() {
-  all(".row,.home-song").forEach((r) =>
+  all(".row,.home-song,.speed25 button").forEach((r) =>
     r.classList.toggle("playing", r.dataset.id === s.id),
   );
 }
@@ -1740,14 +2124,14 @@ function now() {
   const t = deckTrack();
   if (!t) return "";
   const loved = s.likes.includes(t.id);
-  return `<div class="deck-art">${art(t, true)}</div>
+  return `<div class="deck-art">${art(t, "full")}</div>
   <button class="grip" data-do="now" aria-label="Minimize player"><i></i><span>${isMusicId(t.id) ? "YouTube Music" : "From your library"}</span></button>
   <section class="deck-info">
   <div class="deck-title">${label(t)}${btn("like:" + t.id, Star, loved ? "Unlike" : "Like", "", loved ? "starred" : "")}${btn("menu:" + t.id, Ellipsis, "Track options")}</div>
   ${s.pref.visual && player.a?.g && !s.pref.fast ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}
   <button data-do="lyrics" class="verse"><span>Lyrics</span>${icon(ChevronRight)}</button>
   ${progress() + controls(true) + volume()}
-  <div class="deck-tools">${btn("lyrics", AudioLines, "Lyrics") + btn("nav:9", ListEnd, "Playback queue") + btn("timer", Disc3, "Sleep timer") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("focus", Expand, "Theatre") + btn("connect", Radio, "Luma Connect") + btn("stop", Square, "Stop")}</div>
+  <div class="deck-tools">${btn("lyrics", AudioLines, "Lyrics") + downloadButton(t) + btn("nav:9", ListEnd, "Playback queue") + btn("timer", Disc3, "Sleep timer") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("focus", Expand, "Theatre") + btn("connect", Radio, "Luma Connect") + btn("stop", Square, "Stop")}</div>
   </section>`;
 }
 function paintDeck(time, d) {
@@ -1777,7 +2161,7 @@ function lyrics() {
         btn("toggle", player.playing ? Pause : Play, "Play or pause") +
         (native ? pill("lookup", Search, "Find on LRCLIB") : "") +
         pill("lrc", Import, "Load LRC file") +
-        feature("Lyrics", "Lyrics studio") +
+        pill("zLyrics", SlidersHorizontal, "Lyrics studio") +
         "</div>" +
         (t.lines?.length
           ? '<small class="timing">' +
@@ -1833,7 +2217,8 @@ function tick() {
     if (el.max !== String(d)) el.max = d;
     el.value = time;
   }
-  if (view === "Lyrics" && !dock?.open) showWords(player.a?.lyricTime ?? time);
+  if (renderedLyrics && renderedLyrics === player.current && !dock?.open)
+    showWords(player.a?.lyricTime ?? time);
   if (player.playing && Date.now() - checkpoint > 10000) {
     checkpoint = Date.now();
     savePosition();
@@ -1850,14 +2235,67 @@ ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma sh
 ${extras(field)}<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
 ${window.AudioContext ? p.eq.map((_, i) => field("eq" + i, [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000][i] + " Hz · ±10 dB", "range", -10, 10)).join("") : ""}
 <h2>Accounts & discovery</h2><div class="actions">${pill("bring", Import, "Import playlists") + pill("forgetSearch", Trash2, "Clear search history")}</div>
-<div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults")}</div></section>`;
+<div class="actions">${pill("clear", Trash2, "Clear online cache") + pill("reset", Settings, "Restore defaults") + pill("notices25", ListMusic, "Font and icon licenses")}</div></section>`;
+}
+function groupSettings(query) {
+  const panel = article.querySelector(".panel");
+  const blocks = [];
+  for (const n of [...panel.children]) {
+    if (n.tagName === "H2") {
+      const block = document.createElement("section");
+      block.className = "settingGroup";
+      blocks.push(block);
+      panel.append(block);
+    }
+    blocks[blocks.length - 1]?.append(n);
+  }
+  panel.insertAdjacentHTML(
+    "beforebegin",
+    '<input id="findSetting" type="search" placeholder="Search settings" aria-label="Search settings"><p id="nothing25" hidden>No matching settings</p>',
+  );
+  const input = $("#findSetting");
+  input.value = query;
+  input.oninput = () => {
+    const q = normalize(input.value);
+    for (const block of blocks) {
+      const groupMatch =
+        !q || normalize(block.firstChild.textContent).includes(q);
+      let found = groupMatch;
+      for (const el of [...block.children].slice(1)) {
+        el.hidden = !groupMatch && !normalize(el.textContent).includes(q);
+        found ||= !el.hidden;
+      }
+      block.hidden = !found;
+    }
+    $("#nothing25").hidden = blocks.some((b) => !b.hidden);
+  };
+  input.oninput();
 }
 function popup(html) {
-  dialog.innerHTML = btn("close", X, "Close") + html;
+  dialog.innerHTML =
+    btn("close", X, "Close") +
+    '<div aria-hidden="true" class="sheetHandle"><i></i></div>' +
+    html;
   if (!dialog.open) dialog.showModal();
   watch(dialog);
+  syncGlass();
+  enterMenu();
 }
 let galleryBusy = false;
+// Avoid allocating one boxed JS value per byte on older Android WebViews.
+function galleryPhoto(base64) {
+  if (base64.length > 22_000_000) throw Error("Cover exceeds 16 MB.");
+  if (Uint8Array.fromBase64)
+    return new Blob([Uint8Array.fromBase64(base64)], { type: "image/jpeg" });
+  const blocks = [];
+  for (let offset = 0; offset < base64.length; offset += 65536) {
+    const chunk = atob(base64.slice(offset, offset + 65536));
+    const bytes = new Uint8Array(chunk.length);
+    for (let i = 0; i < chunk.length; i++) bytes[i] = chunk.charCodeAt(i);
+    blocks.push(bytes);
+  }
+  return new Blob(blocks, { type: "image/jpeg" });
+}
 async function gallery(action) {
   if (galleryBusy) throw Error("Finish choosing a photo first.");
   galleryBusy = true;
@@ -1869,14 +2307,7 @@ async function gallery(action) {
           const r = JSON.parse(data);
           if (r.error) throw Error(r.error);
           if (r.message) toast(r.message);
-          resolve(
-            r.image
-              ? new Blob(
-                  [Uint8Array.from(atob(r.image), (c) => c.charCodeAt(0))],
-                  { type: "image/jpeg" },
-                )
-              : null,
-          );
+          resolve(r.image ? galleryPhoto(r.image) : null);
         } catch (err) {
           reject(err);
         }
@@ -1996,10 +2427,130 @@ function editor(p, initial) {
     }
   };
 }
+let songTransfer = null;
+function songCopy(t) {
+  return isMusicId(t.id) ? s.tracks.find((row) => row.linkedSong === t.id) : t;
+}
+function downloadButton(t, menu = false) {
+  const busy = songTransfer?.id === t.id;
+  const label = busy
+    ? "Cancel download"
+    : songCopy(t)
+      ? "Download a copy"
+      : "Download song";
+  return (menu ? pill : btn)("download:" + t.id, busy ? X : Download, label);
+}
+function audioName(t, ext) {
+  return (
+    [t.artist, t.title]
+      .filter(Boolean)
+      .join(" - ")
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
+      .slice(0, 140)
+      .trim() +
+    "." +
+    ext
+  );
+}
+
+async function saveSong(id) {
+  const t = byId(id);
+  if (!t) return;
+  if (songTransfer?.id === id) {
+    songTransfer.controller.abort();
+    return;
+  }
+  if (songTransfer) return toast("Finish the current download first.");
+  const copy = songCopy(t);
+  if (copy) {
+    const blob = await media(copy.id);
+    if (blob?.size) {
+      const ext = copy.file?.match(
+        /\.(mp3|m4a|wav|flac|ogg|opus|aac|webm|aif|aiff|alac)$/i,
+      )?.[1];
+      return download(audioName(copy, ext || "audio"), blob);
+    }
+    if (!isMusicId(id)) return toast("File missing. Import the song again.");
+  }
+  if (readonly) return toast("Library is read-only.");
+  const controller = new AbortController();
+  songTransfer = { id, controller };
+  dock?.update();
+  toast("Downloading “" + t.title + "”…");
+  let last = 0;
+  const row = {
+    id: crypto.randomUUID(),
+    linkedSong: id,
+    title: t.title,
+    artist: t.artist,
+    album: t.album,
+    number: t.number,
+    duration: t.duration,
+    lines: t.lines,
+    downloaded: true,
+  };
+  try {
+    const { blob, ext } = await downloadAudio(id, controller.signal, (pct) => {
+      if (pct >= last + 10 && pct < 100) {
+        last = pct;
+        toast("Downloading · " + pct + "%");
+      }
+    });
+    row.file = audioName(row, ext);
+    row.size = blob.size;
+    // Keep the best available cover with the offline copy when the host allows it.
+    if (t.custom) {
+      const art =
+        (await media(t.custom + ":full")) || (await media(t.custom + ":640"));
+      if (art) row.color = await cover(art, row.id).catch(() => null);
+    } else {
+      const url = artSources(t, 2048)[0];
+      if (url) row.color = await cover(url, row.id).catch(() => null);
+    }
+    await media(row.id, blob);
+    if (controller.signal.aborted) throw Error("Download cancelled.");
+    if (songCopy(t) !== copy)
+      throw Error("The linked audio changed. Try again.");
+    if (copy) delete copy.linkedSong;
+    local.set(row.id, row);
+    s.tracks.push(row);
+    if (!(await saveNow())) {
+      local.delete(row.id);
+      s.tracks = s.tracks.filter((item) => item !== row);
+      if (copy) copy.linkedSong = id;
+      throw Error("Couldn't save the song in Library. Check free space.");
+    }
+    if (view === "Library") draw();
+    if (view === "Lyrics" && player.current?.id === id && row.color) {
+      lyricArtKey = "";
+      syncLyricArt();
+    }
+    toast("Saved offline in Library · " + t.title);
+  } catch (err) {
+    if (!local.has(row.id)) {
+      await media(row.id, null).catch(() => {});
+      await removeData(row.id).catch(() => {});
+    }
+    toast(
+      controller.signal.aborted
+        ? "Download cancelled."
+        : err?.message || String(err),
+    );
+  } finally {
+    songTransfer = null;
+    dock?.update();
+  }
+}
+
 function menu(id) {
   const t = byId(id);
+  if (!t) return;
   popup(
-    label(t) +
+    '<div class="menuTrack">' +
+      art(t) +
+      label(t) +
+      "</div>" +
+      downloadButton(t, true) +
       pill("xEdit:" + id, Pencil, "Artwork, metadata and pins") +
       (t.artist
         ? pill(
@@ -2034,7 +2585,8 @@ function ordering() {
   return view === "Mix" ? list().ids : s.queue;
 }
 function invalidate(id) {
-  for (const size of [144, 640]) {
+  if (id === player.current?.custom || id === s.id) lyricArtKey = "";
+  for (const size of [144, 640, "full"]) {
     const k = id + ":" + size;
     urls.get(k)?.then((u) => URL.revokeObjectURL(u));
     urls.delete(k);
@@ -2042,7 +2594,7 @@ function invalidate(id) {
 }
 async function removeData(id) {
   invalidate(id);
-  await Promise.all([144, 640].map((w) => media(id + ":" + w, null)));
+  await Promise.all([144, 640, "full"].map((w) => media(id + ":" + w, null)));
 }
 let importLists = [],
   importType = "",
@@ -2253,8 +2805,14 @@ async function action(code) {
       search.value = s.follows[i];
       mode = "Music";
       return go("Search");
+    case "followArtist":
     case "follow": {
-      const name = byId(a)?.artist;
+      const name =
+        k === "followArtist"
+          ? view === "artist"
+            ? arg
+            : arg?.title
+          : byId(a)?.artist;
       if (!name) return;
       const following = s.follows.includes(name);
       s.follows = following
@@ -2350,6 +2908,30 @@ async function action(code) {
             ? "instant"
             : "smooth",
       });
+      return;
+    }
+    case "notices25":
+      return popup(
+        '<h2>Manrope</h2><pre class="notices">' +
+          esc(fontLicense) +
+          '</pre><h2>Google Material Icons</h2><p>Round icons adapted for Luma.</p><pre class="notices">' +
+          esc(iconsLicense) +
+          "</pre>",
+      );
+    case "top":
+      return action(a);
+    case "dial": {
+      dialChoice = a;
+      const section = $(".quick25");
+      if (section) {
+        section.outerHTML = speedDial(
+          ids(s.recent.slice(0, 14)),
+          ids(s.likes.slice(-14).reverse()),
+        );
+        watch($(".quick25"));
+        highlight();
+        $(".quick25 [aria-pressed=true]")?.focus({ preventScroll: true });
+      }
       return;
     }
     case "mood":
@@ -2461,6 +3043,13 @@ async function action(code) {
       save();
       return go("Mix", mix.id);
     }
+    case "shuffleRemote": {
+      const songs = remote.filter((t) => t.kind === "Music");
+      if (!songs.length) return;
+      s.queue = shuffle(songs.map((t) => t.id));
+      s.random = false;
+      return player.play(s.queue[0]);
+    }
     case "remote": {
       if (remote[i]?.kind === "Music") {
         s.queue = remote.map((t) => t.id);
@@ -2478,6 +3067,8 @@ async function action(code) {
       return go(k, a);
     case "list":
       return go("Mix", a);
+    case "download":
+      return saveSong(a);
     case "unlinkAudio":
       for (const track of s.tracks)
         if (track.linkedSong === a) delete track.linkedSong;
@@ -2585,6 +3176,7 @@ async function action(code) {
     case "all":
     case "track":
     case "mix":
+      dock?.reveal();
       s.queue = (k === "mix" ? shuffle(collection) : [...collection]).filter(
         (id) => !isLegacy(id),
       );
@@ -3252,7 +3844,7 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma 2.4</h2><div class="actions">' +
+    '<h2>Luma 2.5.1</h2><div class="actions">' +
     act23("Hub", "Open hub") +
     act23("Studio", "Theme studio") +
     act23("Cloud", "Library sync") +

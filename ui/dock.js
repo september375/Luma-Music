@@ -1,3 +1,4 @@
+import { spring } from "./motion.js";
 // Keep the playing surface independent of browsing history and list scroll.
 export function installDock({
   nav,
@@ -34,6 +35,8 @@ export function installDock({
         active ||
         expanded ||
         !mobile.matches ||
+        // Lyric auto-follow is not a gesture. Keep transport buttons still.
+        document.body.dataset.view === "Lyrics" ||
         !track() ||
         current === tabs.length - 1
       )
@@ -62,9 +65,90 @@ export function installDock({
     },
     true,
   );
+  const lens = nav.querySelector(".lens");
+  const duration = () => (reduced.matches ? 0 : motion());
+  let tabSlide, sheetSlide, shared, fadeTimer, artworkId;
+  // A shared image travels between the mini-player and full artwork. Use
+  // measured endpoints only on gesture start, even on small touch devices.
+  function removeCover() {
+    shared?.img.remove();
+    shared = null;
+    sheet.querySelector(".deck-art")?.style.removeProperty("opacity");
+  }
+  function startCover(y, height) {
+    removeCover();
+    if (!duration() || !height) return;
+    const thumb = bar.querySelector(".summary .art img");
+    const art = sheet.querySelector(".deck-art");
+    if (!thumb?.naturalWidth || !art) return;
+    const a = thumb.getBoundingClientRect(),
+      b = art.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+    const img = new Image();
+    img.alt = "";
+    img.src = art.querySelector("img")?.currentSrc || thumb.currentSrc;
+    img.className = "travelling-cover";
+    const side = Math.max(b.width, b.height);
+    img.style.width = img.style.height = side + "px";
+    document.body.append(img);
+    shared = {
+      img,
+      art,
+      height,
+      frame(n) {
+        const f = cap(n, 1),
+          size = a.width + (side - a.width) * f;
+        const x = a.left + (b.left + (b.width - side) / 2 - a.left) * f;
+        const top = a.top + (b.top - y + (b.height - side) / 2 - a.top) * f;
+        return {
+          transform:
+            "translate3d(" +
+            x +
+            "px," +
+            top +
+            "px,0) scale(" +
+            size / side +
+            ")",
+          opacity: cap((1 - f) * 3.5, 1),
+          borderRadius: (1 - f) * 24 + "%",
+        };
+      },
+    };
+  }
+  function followCover(offset) {
+    if (!shared) return;
+    const n = 1 - offset / shared.height;
+    Object.assign(shared.img.style, shared.frame(n));
+    shared.art.style.opacity = cap((n - 0.52) * 2.6, 1);
+  }
   function select(index) {
     mark = main.scrollTop;
     fold(false);
+    if (
+      index >= 0 &&
+      index !== current &&
+      duration() &&
+      lens.offsetWidth &&
+      !active
+    ) {
+      const from = new DOMMatrixReadOnly(getComputedStyle(lens).transform).m41;
+      const to = index * lens.getBoundingClientRect().width;
+      tabSlide?.cancel();
+      tabSlide = spring(
+        lens,
+        duration(),
+        (n) => ({
+          transform:
+            "translate3d(" +
+            (from + (to - from) * n) +
+            "px,0,0) scaleX(" +
+            (1 + 0.11 * Math.sin(Math.PI * n)) +
+            ")",
+        }),
+        0,
+        0.67,
+      );
+    }
     if (index >= 0) current = index;
     nav.style.setProperty("--tab", current);
     tabs.forEach((t, i) => {
@@ -83,7 +167,44 @@ export function installDock({
       ? document.activeElement.dataset.do
       : "";
     lastMarkup = markup;
+    const old = sheet.querySelector(".deck-art img:not(.outgoing)");
+    const prev = old?.naturalWidth
+      ? old
+      : sheet.querySelector(".deck-art img.outgoing");
+    const change = artworkId !== track().id;
+    artworkId = track().id;
+    clearTimeout(fadeTimer);
     sheet.innerHTML = markup;
+    const target = sheet.querySelector(".deck-art img");
+    if (prev && duration() && change && target) {
+      const layer = new Image();
+      layer.src = prev.currentSrc || prev.src;
+      layer.alt = "";
+      layer.className = "outgoing";
+      target.parentElement.append(layer);
+      let started = false;
+      const finish = () => {
+        if (started || !layer.isConnected) return;
+        started = true;
+        clearTimeout(fadeTimer);
+        const fade = layer.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: duration() * 0.85,
+          easing: "ease-out",
+        });
+        fade.onfinish = () => layer.remove();
+      };
+      target.addEventListener("load", finish, { once: true });
+      target.addEventListener("error", finish, { once: true });
+      fadeTimer = setTimeout(finish, 2200);
+    } else if (
+      old?.naturalWidth &&
+      target &&
+      !change &&
+      old.dataset.key === target.dataset.key &&
+      old.dataset.cover === target.dataset.cover
+    ) {
+      target.src = old.currentSrc;
+    }
     if (focused)
       [...sheet.querySelectorAll("button")]
         .find((b) => b.dataset.do === focused)
@@ -99,17 +220,48 @@ export function installDock({
       sheet.getBoundingClientRect();
     }
   }
-  function settle(open, immediate = false) {
+  function settle(open, immediate = false, speed = 0) {
     if (open && !track()) return;
     const focusBefore = document.activeElement;
     if (open) prepare();
     if (sheet.hidden) return;
     clearTimeout(closing);
-    const duration = immediate || reduced.matches ? 0 : motion();
-    sheet.style.transitionDuration = duration + "ms";
+    const ms = immediate ? 0 : duration();
+    const y = new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42;
+    sheetSlide?.cancel();
+    sheet.style.transitionDuration = "0ms";
+    const height = sheet.offsetHeight,
+      dest = open ? 0 : height;
+    const velocity = (speed * ms) / (dest - y || 1);
+    if (ms && !shared) startCover(y, height);
     sheet.style.transform = open
       ? "translate3d(0,0,0)"
       : "translate3d(0,100%,0)";
+    // Keep the bottom edge covered during a small elastic overshoot.
+    const top = (n) => y + (dest - y) * n;
+    sheetSlide = spring(
+      sheet,
+      ms,
+      (n) => ({
+        transform: "translate3d(0," + Math.max(-10, top(n)) + "px,0)",
+      }),
+      velocity,
+      0.8,
+    );
+    if (shared && ms) {
+      shared.img.getAnimations().forEach((a) => a.cancel());
+      shared.img.style.opacity = 0;
+      shared.art.style.opacity = "";
+      spring(
+        shared.img,
+        ms,
+        (n) => shared.frame(1 - top(n) / height),
+        velocity,
+        0.8,
+      );
+    }
+    if (ms) closing = setTimeout(removeCover, ms + 10);
+    else removeCover();
     sheet.classList.toggle("raised", open);
     for (const el of document.querySelectorAll(
       "body > :is(main,aside,nav,footer,#panel23)",
@@ -125,13 +277,17 @@ export function installDock({
     expanded = open;
     if (!open) {
       const clear = () => {
+        removeCover();
+        clearTimeout(fadeTimer);
         sheet.hidden = true;
         sheet.replaceChildren();
         lastMarkup = null;
         refresh();
       };
-      if (duration) closing = setTimeout(clear, duration + 30);
-      else clear();
+      if (ms) {
+        clearTimeout(closing);
+        closing = setTimeout(clear, ms + 15);
+      } else clear();
     }
   }
   function begin(e) {
@@ -162,7 +318,10 @@ export function installDock({
       speed: 0,
       axis: "",
     };
-    if (host === nav) nav.classList.add("holding");
+    if (host === nav) {
+      tabSlide?.cancel();
+      nav.classList.add("holding");
+    }
   }
   function move(e) {
     const g = active;
@@ -183,6 +342,8 @@ export function installDock({
         sheet.style.transitionDuration = "0ms";
         g.height = sheet.getBoundingClientRect().height;
         g.offset = new DOMMatrixReadOnly(getComputedStyle(sheet).transform).m42;
+        sheetSlide?.cancel();
+        startCover(g.offset, g.height);
       }
     }
     if (g.axis === "tabs") {
@@ -202,6 +363,7 @@ export function installDock({
       g.t = e.timeStamp;
       g.last = e.clientY;
       g.pos = cap(g.offset + dy, g.height);
+      followCover(g.pos);
       sheet.style.transform = "translate3d(0," + g.pos + "px,0)";
     } else {
       g.host.style.setProperty(
@@ -232,6 +394,8 @@ export function installDock({
             ? v < 0
             : cap(g.offset + e.clientY - g.y, g.height) <
               g.height * (expanded ? 0.45 : 0.55),
+        false,
+        cancel ? 0 : v,
       );
     } else {
       g.host.style.removeProperty("--swipe");
@@ -276,10 +440,17 @@ export function installDock({
   window.addEventListener("blur", abort);
   window.addEventListener("resize", () => {
     abort();
+    removeCover();
     fold(false);
   });
   return {
     select,
+    reveal() {
+      // An accessibility action can scroll its target into view just before
+      // activation. Start counting scroll distance again at that position.
+      mark = main.scrollTop;
+      fold(false);
+    },
     update,
     get open() {
       return expanded;

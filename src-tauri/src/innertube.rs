@@ -85,6 +85,16 @@ fn image(images: &[Thumbnail], width: u32) -> Option<&str> {
         .map(|t| t.url.as_str())
 }
 
+// Select an actual source for the large player. Lists keep a small thumbnail.
+// Prefer the largest file within our display budget. If only larger files
+// exist, use the smallest of those.
+fn cover(images: &[Thumbnail]) -> Option<&str> {
+    images.iter().filter(|t| !t.url.is_empty()).min_by_key(|t| {
+        let edge = t.width.max(t.height);
+        if edge > 2048 { (1,edge) } else { (0,2048-edge) }
+    }).map(|t| t.url.as_str())
+}
+
 fn song(t: TrackItem) -> Option<Value> {
     if !valid_id(&t.id) || t.id.len() != 11 || t.name.trim().is_empty() {
         return None;
@@ -100,7 +110,7 @@ fn song(t: TrackItem) -> Option<Value> {
         "artist":artist,"album":t.album.as_ref().map(|a|a.name.as_str()).unwrap_or_default(),
         "albumId":t.album.as_ref().map(|a|a.id.as_str()).filter(|id|valid_id(id)),
         "number":t.track_nr,
-        "duration":t.duration.unwrap_or(0),"art":image(&t.cover,144),"cover":image(&t.cover,480)}),
+        "duration":t.duration.unwrap_or(0),"art":image(&t.cover,144),"cover":cover(&t.cover)}),
     )
 }
 
@@ -118,21 +128,21 @@ fn release(a: AlbumItem) -> Option<Value> {
     let artist = a.artists.iter().map(|v|v.name.as_str()).collect::<Vec<_>>().join(", ");
     Some(json!({"id":a.id,"kind":"Release","title":a.name,"artist":artist,
         "year":a.year,"type":release_kind(&a.album_type),
-        "art":image(&a.cover,144),"cover":image(&a.cover,480)}))
+        "art":image(&a.cover,144),"cover":cover(&a.cover)}))
 }
 
 fn artist(t: ArtistItem) -> Option<Value> {
     valid_id(&t.id).then(|| {
         json!({"id":t.id,"kind":"Artist","title":t.name,"artist":"Artist",
-       "art":image(&t.avatar,144),"cover":image(&t.avatar,400)})
+       "art":image(&t.avatar,144),"cover":cover(&t.avatar)})
     })
 }
 
 fn playlist(t: MusicPlaylistItem) -> Option<Value> {
     (valid_id(&t.id) && !t.is_podcast).then(|| {
         json!({"id":t.id,"kind":"Playlist","title":t.name,
-        "artist":t.channel.map(|c|c.name).unwrap_or_else(||"YouTube Music".into()),
-        "art":image(&t.thumbnail,144),"cover":image(&t.thumbnail,400)})
+        "artist":t.channel.map(|c|c.name).unwrap_or_else(||"Playlist".into()),
+        "art":image(&t.thumbnail,144),"cover":cover(&t.thumbnail)})
     })
 }
 
@@ -141,7 +151,7 @@ fn page<T>(p: Paginator<T>, map: fn(T) -> Option<Value>) -> Value {
 }
 
 fn unavailable(_: rustypipe::error::Error) -> String {
-    "YouTube Music could not load these results. Check your connection and retry.".into()
+    "Could not load these results. Check your connection and retry.".into()
 }
 
 impl Music {
@@ -212,7 +222,7 @@ impl Music {
                 let artist = a.artists.iter().map(|v|v.name.as_str()).collect::<Vec<_>>().join(", ");
                 let meta = json!({"id":a.id,"kind":"Release","title":a.name,"artist":artist,
                     "type":release_kind(&a.album_type),"year":a.year,
-                    "art":image(&a.cover,144),"cover":image(&a.cover,480)});
+                    "art":image(&a.cover,144),"cover":cover(&a.cover)});
                 let items = a.tracks.into_iter().filter_map(song).map(|mut track| {
                     for field in ["artist", "art", "cover"] {
                         if track[field].as_str().unwrap_or_default().is_empty() {
@@ -259,7 +269,7 @@ impl Music {
                     json!({"albums":albums,"items":a.tracks.into_iter().filter_map(song).collect::<Vec<_>>(),"next":""}),
                 )
             }
-            _ => Err("Unknown YouTube Music category.".into()),
+            _ => Err("Unknown search category.".into()),
         }
     }
 
@@ -417,6 +427,19 @@ fn audio_host(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn artwork_uses_separate_thumbnail_and_player_sources() {
+        let pics: Vec<super::Thumbnail> = [480, 144, 4096, 1920, 720]
+            .into_iter()
+            .map(|edge| serde_json::from_value(serde_json::json!({
+                "width":edge,"height":edge,"url":edge.to_string()
+            })).unwrap())
+            .collect();
+        assert_eq!(super::image(&pics, 144), Some("144"));
+        assert_eq!(super::cover(&pics), Some("1920"));
+        assert_eq!(super::cover(&[]), None);
+    }
+
     use super::*;
     #[test]
     fn enforce_audio_boundaries() {
