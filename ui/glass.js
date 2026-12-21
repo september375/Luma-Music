@@ -9,6 +9,12 @@ function svg(tag, attrs) {
 }
 // Retain only compressed maps between views. Never retain old canvases.
 const maps = new Map();
+// Smooth, convex bevel. The refraction angle falls to zero where the
+// curved lip meets the flat surface. Use the same curve along arcs and edges.
+function slope(t) {
+  const x = Math.max(0, Math.min(1, 1 - t));
+  return (x * x * (3 - 2 * x)) / (1 + 0.75 * (1 - x));
+}
 function displacement(w, h, r, rim, key) {
   if (maps.has(key)) {
     const src = maps.get(key);
@@ -40,11 +46,7 @@ function displacement(w, h, r, rim, key) {
       if (x === edge && width > 2 * edge) {
         const i = start + 4 * x;
         data[i] = 128;
-        data[i + 1] =
-          128 -
-          Math.sign(dy) *
-            126 *
-            Math.pow(Math.min(1, Math.max(0, 1 - (r - ny) / rim)), 2.3);
+        data[i + 1] = 128 - Math.sign(dy) * 126 * slope((r - ny) / rim);
         data[i + 3] = 255;
         const end = width - edge;
         for (let count = 1; x + count < end; count *= 2)
@@ -61,7 +63,7 @@ function displacement(w, h, r, rim, key) {
       const nx = Math.max(0, Math.abs(dx) - w / 2 + r);
       const len = Math.sqrt(nx * nx + ny * ny);
       const t = Math.min(1, Math.max(0, (r - len) / rim));
-      const bend = len ? (126 * Math.pow(1 - t, 2.3)) / len : 0;
+      const bend = len ? (126 * slope(t)) / len : 0;
       data[i] = 128 - Math.sign(dx) * nx * bend;
       data[i + 1] = 128 - Math.sign(dy) * ny * bend;
       data[i + 3] = 255;
@@ -75,7 +77,7 @@ function displacement(w, h, r, rim, key) {
   return src;
 }
 function lens(w, h, r, key) {
-  const rim = Math.min(14, r * 0.68);
+  const rim = Math.min(24, r * 0.82);
   const filter = svg("filter", {
     x: 0,
     y: 0,
@@ -97,7 +99,7 @@ function lens(w, h, r, key) {
     svg("feDisplacementMap", {
       in: "SourceGraphic",
       in2: "normal",
-      scale: rim * 4.5,
+      scale: rim * 1.65,
       xChannelSelector: "R",
       yChannelSelector: "G",
     }),
@@ -201,13 +203,14 @@ export function syncGlass() {
   }
   let removed = false;
   for (const el of surfaces)
-    if (!el.isConnected) {
+    if (!el.isConnected || el.matches("dialog:not([open])")) {
+      el.style.removeProperty("--refraction");
       removed = true;
       observer.unobserve(el);
       surfaces.delete(el);
     }
   for (const el of document.querySelectorAll(
-    "aside,footer,nav,#search,.shortcuts button,.greeting .pill,.for-you,.record-head",
+    "aside,footer,nav,nav .lens,#search,.shortcuts button,.greeting .pill,.for-you,.record-head,dialog[open],.deck-title button",
   )) {
     if (!surfaces.has(el)) {
       surfaces.add(el);
