@@ -108,7 +108,7 @@ const enterMenu = menuMotion(
     s.pref.battery ||
     matchMedia("(prefers-reduced-motion:reduce)").matches
       ? 0
-      : 3 * s.pref.motion,
+      : motionTime(3),
   syncGlass,
 );
 const esc = (v) =>
@@ -177,7 +177,16 @@ const symbols = [
   Settings,
   AudioLines,
 ];
+// WebView2 reports coarse hardware hints. Use these only for the first
+// default; explicit choices in the saved library always win.
+const onWindows = /Windows NT/i.test(navigator.userAgent);
+const lightDefault =
+  onWindows &&
+  ((navigator.deviceMemory || 8) <= 4 ||
+    (navigator.hardwareConcurrency || 8) <= 4);
+const pcLight = () => onWindows && s.pref.pcLight;
 const defaults = () => ({
+  pcLight: lightDefault,
   theme: "Glass",
   oled: false,
   reflect: 35,
@@ -387,9 +396,13 @@ function theme() {
     b = document.body,
     r = b.style;
   b.dataset.theme = p.theme;
-  b.classList.toggle("leanGlass", !!p.battery);
+  b.classList.toggle("pcLight", pcLight());
+  b.classList.toggle("leanGlass", !!p.battery || pcLight());
   b.classList.toggle("quiet", p.fast || p.battery || !p.motion);
-  r.setProperty("--tap", Math.min(165, p.motion * 1.24) + "ms");
+  r.setProperty(
+    "--tap",
+    Math.min(pcLight() ? 90 : 165, p.motion * 1.24) + "ms",
+  );
   applyStyle(p);
   for (const k of ["fast", "compact", "collapsed"])
     b.classList.toggle(k, !!p[k]);
@@ -401,7 +414,7 @@ function theme() {
     "--cover-fade",
     p.fast || p.battery ? "0ms" : Math.min(320, p.motion * 2) + "ms",
   );
-  r.setProperty("--speed", p.fast || p.battery ? "0s" : p.motion * 2.5 + "ms");
+  r.setProperty("--speed", motionTime(2.5) + "ms");
   document.documentElement.style.fontSize = p.scale * 0.15 + "px";
 }
 let dock;
@@ -427,8 +440,7 @@ function navigation() {
       track: deckTrack,
       render: now,
       run,
-      motion: () =>
-        s.pref.fast || s.pref.battery ? 0 : Math.min(400, s.pref.motion * 3.3),
+      motion: () => Math.min(400, motionTime(3.3)),
       refresh() {
         watch($("#deck"));
         syncGlass();
@@ -450,7 +462,9 @@ function navigation() {
   $("#add").innerHTML = btn("import", Plus, "Import audio", "", "primary");
 }
 function motionTime(multiplier = 1) {
-  return s.pref.fast || s.pref.battery ? 0 : multiplier * s.pref.motion;
+  if (s.pref.fast || s.pref.battery) return 0;
+  const ms = multiplier * s.pref.motion;
+  return pcLight() ? Math.min(ms, 145) : ms;
 }
 function go(v, a = "", push = true) {
   dock?.close(true);
@@ -475,8 +489,9 @@ function go(v, a = "", push = true) {
   article.scrollTop = 0;
   navigation();
   draw();
+  // Avoid promoting the entire scrolling page to an animated layer on old GPUs.
   reveal(
-    article,
+    pcLight() ? article.querySelector("h1, .greeting, .lyric-tools") : article,
     motionTime(2.15),
     !push ? "page" : pages.includes(v) ? "page" : "detail",
     !push || pages.indexOf(v) < from ? -1 : 1,
@@ -666,6 +681,7 @@ const observer = new IntersectionObserver(
   (entries) => {
     for (const e of entries) {
       const img = e.target;
+      if (document.hidden && pcLight()) continue;
       if (!img.isConnected || document.hidden || !e.isIntersecting) {
         waiting.delete(img);
         delete img.dataset.visible;
@@ -1571,6 +1587,7 @@ let sleepUntil = 0,
   played = 0;
 let radioPending = false,
   visualFrame,
+  visualDelay,
   discordState = "",
   lastFlush = 0;
 function sampling() {
@@ -1747,6 +1764,7 @@ const pendingLyrics = new WeakMap(),
   lyricError = new WeakMap();
 let renderedLyrics,
   karaokeFrame,
+  karaokeDelay,
   wordNodes = [],
   activeWords = [],
   wordIndex = -1;
@@ -1853,7 +1871,14 @@ function showWords(time) {
 }
 function lyricClock() {
   cancelAnimationFrame(karaokeFrame);
-  if (view !== "Lyrics" || document.hidden || !player.playing || dock?.open)
+  clearTimeout(karaokeDelay);
+  if (
+    view !== "Lyrics" ||
+    !player.current?.lines?.length ||
+    document.hidden ||
+    !player.playing ||
+    dock?.open
+  )
     return;
   const interval =
     s.pref.fast || s.pref.battery
@@ -1861,6 +1886,12 @@ function lyricClock() {
       : !s.pref.motion || matchMedia("(prefers-reduced-motion: reduce)").matches
         ? 40
         : 1000 / 60;
+  // Sample the audio clock directly. Don't keep waking the renderer at the
+  // display's full refresh rate to skip most of the frames.
+  const delay = s.pref.fast || s.pref.battery ? 80 : pcLight() ? 40 : 0;
+  function nextWordFrame() {
+    karaokeFrame = requestAnimationFrame(frame);
+  }
   let last = -100;
   function frame(now) {
     if (view !== "Lyrics" || document.hidden || !player.playing || dock?.open)
@@ -1869,12 +1900,14 @@ function lyricClock() {
       showWords(player.a?.lyricTime ?? player.time);
       last = now;
     }
-    karaokeFrame = requestAnimationFrame(frame);
+    if (delay) karaokeDelay = setTimeout(nextWordFrame, delay - 8);
+    else nextWordFrame();
   }
-  karaokeFrame = requestAnimationFrame(frame);
+  nextWordFrame();
 }
 function spectrum() {
   cancelAnimationFrame(visualFrame);
+  clearTimeout(visualDelay);
   if (player.analyser) {
     try {
       player.filters[player.filters.length - 1].disconnect(player.analyser);
@@ -1886,7 +1919,8 @@ function spectrum() {
     !player.playing ||
     document.hidden ||
     !player.a?.g ||
-    s.pref.fast
+    s.pref.fast ||
+    s.pref.battery
   )
     return;
   const ctx = canvas.getContext("2d"),
@@ -1895,21 +1929,21 @@ function spectrum() {
   player.filters[player.filters.length - 1].connect(an);
   const bins = new Uint8Array(an.frequencyBinCount);
   ctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--accent");
-  let last = -100;
-  function paint(now) {
-    if (!canvas.isConnected || !player.playing || document.hidden) return;
-    if (now - last >= 48) {
-      an.getByteFrequencyData(bins);
-      ctx.clearRect(0, 0, 480, 72);
-      for (let i = 0; i < 60; i++) {
-        const h = 2 + bins[i] * 0.26;
-        ctx.fillRect(i * 8, 36 - h / 2, 5, h);
-      }
-      last = now;
-    }
+  const cadence = pcLight() ? 80 : 48;
+  function nextMeterFrame() {
     visualFrame = requestAnimationFrame(paint);
   }
-  paint(0);
+  function paint() {
+    if (!canvas.isConnected || !player.playing || document.hidden) return;
+    an.getByteFrequencyData(bins);
+    ctx.clearRect(0, 0, 480, 72);
+    for (let i = 0; i < 60; i++) {
+      const h = 2 + bins[i] * 0.26;
+      ctx.fillRect(i * 8, 36 - h / 2, 5, h);
+    }
+    visualDelay = setTimeout(nextMeterFrame, cadence - 8);
+  }
+  paint();
 }
 function presence() {
   if (!native || /Android/i.test(navigator.userAgent)) return;
@@ -2123,16 +2157,17 @@ function now() {
   <button class="grip" data-do="now" aria-label="Minimize player"><i></i><span>${isMusicId(t.id) ? "YouTube Music" : "From your library"}</span></button>
   <section class="deck-info">
   <div class="deck-title">${label(t)}${btn("like:" + t.id, Star, loved ? "Unlike" : "Like", "", loved ? "starred" : "")}${btn("menu:" + t.id, Ellipsis, "Track options")}</div>
-  ${s.pref.visual && player.a?.g && !s.pref.fast ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}
+  ${s.pref.visual && player.a?.g && !s.pref.fast && !s.pref.battery ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}
   <button data-do="lyrics" class="verse"><span>Lyrics</span>${icon(ChevronRight)}</button>
   ${progress() + controls(true) + volume()}
   <div class="deck-tools">${btn("lyrics", AudioLines, "Lyrics") + downloadButton(t) + btn("nav:9", ListEnd, "Playback queue") + btn("timer", Disc3, "Sleep timer") + btn("nav:10", SlidersHorizontal, "Equalizer") + btn("focus", Expand, "Theatre") + btn("connect", Radio, "Luma Connect") + btn("stop", Square, "Stop")}</div>
   </section>`;
 }
 function paintDeck(time, d) {
-  const micro = $("footer .micro");
+  const micro = mobile() ? $("footer .micro") : null;
   const pct = d ? Math.min(1, Math.max(0, time / d)) : 0;
   if (micro) micro.style.transform = "scaleX(" + pct + ")";
+  if ($("#deck").hidden) return;
   const verse = $("#deck .verse span");
   if (!verse) return;
   const lines = player.current?.lines || [];
@@ -2200,17 +2235,18 @@ function tick() {
   if (document.hidden) return;
   const time = player.time;
   paintDeck(time, d);
-  for (const node of all(".elapsed"))
-    if (node.textContent !== clock(time)) node.textContent = clock(time);
-  for (const node of all(".duration")) {
+  const elapsed = clock(time);
+  for (const node of document.getElementsByClassName("elapsed"))
+    if (node.textContent !== elapsed) node.textContent = elapsed;
+  for (const node of document.getElementsByClassName("duration")) {
     const value = node.closest("#deck")
       ? "−" + clock(Math.max(0, d - time))
       : clock(d);
     if (node.textContent !== value) node.textContent = value;
   }
-  for (const el of all(".seek")) {
+  for (const el of document.getElementsByClassName("seek")) {
     if (el.max !== String(d)) el.max = d;
-    el.value = time;
+    if (Math.abs(el.valueAsNumber - time) >= 0.05) el.value = time;
   }
   if (renderedLyrics && renderedLyrics === player.current && !dock?.open)
     showWords(player.a?.lyricTime ?? time);
@@ -2224,7 +2260,7 @@ function settings() {
   const field = (k, l, type = "checkbox", a = 0, b = 100) =>
     `<label>${l}<input data-pref="${k}" type="${type}" ${type === "checkbox" ? (p[k] ? "checked" : "") : `min="${a}" max="${b}" value="${esc(k.startsWith("eq") ? p.eq[k[2]] : p[k])}"`}></label>`;
   return `<section class="panel">${plusSettings(field)}<h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
-${field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
+${(onWindows ? field("pcLight", "Lightweight Windows effects") : "") + field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
 ${extras(field)}<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
@@ -3497,7 +3533,12 @@ document.oninput = (e) => {
       if (s.pref.discord && !s.pref.client) run("discordId");
       presence();
     }
-    if (k === "fast" || k === "battery") draw();
+    if (k === "fast" || k === "battery" || k === "pcLight") {
+      // The settings panel is already mounted. Keep the scroll position and focus.
+      syncGlass();
+      spectrum();
+      lyricClock();
+    }
   }
   save();
 };
@@ -3573,7 +3614,18 @@ function status() {
 ononline = onoffline = status;
 
 onpagehide = saveNow;
+let clearHidden;
+function releaseHiddenArt() {
+  if (!document.hidden) return;
+  for (const img of observed) {
+    delete img.dataset.visible;
+    img.removeAttribute("src");
+  }
+  trimArt(0);
+  pagesCache.clear();
+}
 document.onvisibilitychange = () => {
+  clearTimeout(clearHidden);
   document.body.classList.toggle("hidden", document.hidden);
   lyricClock();
   syncGlass();
@@ -3581,12 +3633,9 @@ document.onvisibilitychange = () => {
     spectrum();
     saveNow();
     waiting.clear();
-    for (const img of observed) {
-      delete img.dataset.visible;
-      img.removeAttribute("src");
-    }
-    trimArt(0);
-    pagesCache.clear();
+    // A quick Alt+Tab should not require decoding every cover again.
+    if (pcLight()) clearHidden = setTimeout(releaseHiddenArt, 12000);
+    else releaseHiddenArt();
   } else {
     observer.disconnect();
     for (const img of observed) observer.observe(img);
@@ -3713,8 +3762,9 @@ let previous = [],
 const structuredCloneSafe = (v) => JSON.parse(JSON.stringify(v));
 function snapshots() {
   const versions = (s.versions ??= {});
+  const byList = new Map(s.lists.map((item) => [item.id, item]));
   for (const old of previous) {
-    const now = s.lists.find((x) => x.id === old.id);
+    const now = byList.get(old.id);
     if (!now || JSON.stringify(old) !== JSON.stringify(now))
       versions[old.id] = [old, ...(versions[old.id] || [])].slice(0, 5);
   }
@@ -3754,18 +3804,27 @@ function arrangeHome() {
 function applyStyle(pref) {
   const b = document.body;
   b.classList.toggle("blackout", pref.oled);
-  b.classList.toggle("liveArt", pref.animate && !pref.fast && !pref.battery);
+  b.classList.toggle(
+    "liveArt",
+    pref.animate && !pref.fast && !pref.battery && !pcLight(),
+  );
   b.classList.toggle("railSide", pref.rail);
   b.style.setProperty("--reflection", String(pref.reflect / 350));
   b.style.fontFamily = pref.font;
   b.classList.toggle(
     "motion22",
-    pref.canvas22 && !pref.fast && !pref.battery && !pref.oled,
+    pref.canvas22 && !pref.fast && !pref.battery && !pref.oled && !pcLight(),
   );
   b.style.setProperty("--lyrics-font", pref.lyricFont || "inherit");
   b.style.setProperty("--lyrics-size", pref.lyricSize + "px");
   b.style.setProperty("--lyrics-align", pref.lyricAlign);
-  const next = pref.fast || pref.battery || pref.oled ? "" : pref.bg;
+  const next =
+    pref.fast ||
+    pref.battery ||
+    pref.oled ||
+    (pcLight() && pref.bg.startsWith("video"))
+      ? ""
+      : pref.bg;
   if (next !== background) {
     background = next;
     const ticket = ++bgToken;
@@ -3835,7 +3894,7 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma 2.5.2</h2><div class="actions">' +
+    '<h2>Luma 2.5.3</h2><div class="actions">' +
     act23("Hub", "Open hub") +
     act23("Studio", "Theme studio") +
     act23("Cloud", "Library sync") +
