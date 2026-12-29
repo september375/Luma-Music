@@ -143,7 +143,6 @@ dialog,
 .panel,
 .shortcuts button {
   background: rgba(var(--tint), var(--glass));
-  backdrop-filter: blur(var(--blur)) saturate(140%);
   border: 1px solid var(--line);
   box-shadow:
     inset 0 1px #ffffff22,
@@ -973,55 +972,11 @@ body[data-theme="Glass"] {
     inset -1px -1px 1px #ffffff26, inset 0 -4px 10px #e7eaff09;
   --depth: 0 12px 30px #08051438, 0 2px 4px #08051424;
 }
-body[data-theme="Glass"] #aura {
-  opacity: 1;
-  background:
-    radial-gradient(ellipse 48% 50% at 104% 82%, #556b9859, transparent),
-    radial-gradient(ellipse 48% 60% at 0 46%, #ff427a4a, transparent),
-    radial-gradient(ellipse 42% 69% at 50% 125%, #86437b55, transparent),
-    radial-gradient(ellipse 100% 90% at 12% -24%, #9a495d, transparent 80%),
-    linear-gradient(124deg, #271621, #141424 50%, #101827);
-}
-body[data-theme="Glass"] #aura:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 36% 43% at 19% -6%, var(--accent), transparent 94%),
-    radial-gradient(ellipse 65% 32% at 11% 116%, var(--accent), transparent);
-  opacity: 0.38;
-}
-body[data-theme="Glass"] #aura:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--ambience, none) center / cover;
-  opacity: 0.45;
-}
-body[data-theme="Glass"]
-  :is(aside, footer, nav, dialog, .panel, .shortcuts button, #search) {
-  background: var(--lens), var(--frost);
-  border: 1px solid #ffffff29;
-  border-top-color: #ffffff45;
-  border-bottom-color: #ffffff16;
-  box-shadow: var(--rim), var(--depth);
-  text-shadow: 0 1px 2px #0003;
-}
-body[data-theme="Glass"] :is(aside, nav, footer, dialog) {
-  -webkit-backdrop-filter: blur(min(var(--blur), 20px)) saturate(155%);
-  backdrop-filter: blur(min(var(--blur), 20px)) saturate(155%);
-}
-body[data-theme="Glass"] :is(.shortcuts button, .panel, #search) {
-  backdrop-filter: none;
+body[data-theme="Glass"] :is(.shortcuts button, .panel) {
   background: var(--lens), rgba(24, 23, 40, calc(0.06 + var(--glass) * 0.48));
-}
-body[data-theme="Glass"] dialog {
-  --frost: rgba(21, 19, 31, 0.84);
+  border: 1px solid transparent;
 }
 body[data-theme="Glass"] #search {
-  box-shadow:
-    var(--rim),
-    0 3px 10px #07051c16;
   padding-left: 43px;
 }
 body[data-theme="Glass"] header {
@@ -1044,18 +999,6 @@ body[data-theme="Glass"] #back:after {
   opacity: 0.85;
   background: center/contain no-repeat
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.3' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7.5'/%3E%3Cpath d='M16 16l6 6'/%3E%3C/svg%3E");
-}
-body[data-theme="Glass"]
-  :is(aside, footer, nav, .shortcuts button, .panel):after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  background:
-    radial-gradient(ellipse 60% 2px at 18% 0, #fffb, transparent 98%),
-    radial-gradient(ellipse 38% 2px at 82% 100%, #fff8, transparent 96%),
-    linear-gradient(123deg, #ffffff0d, transparent 15% 83%, #ffffff08);
 }
 body[data-theme="Glass"] :is(.panel, .shortcuts button) {
   position: relative;
@@ -1126,9 +1069,6 @@ body.fast * {
 }
 body.fast .art {
   box-shadow: inset 0 1px #fff3;
-}
-body.fast #aura:after {
-  display: none;
 }
 .filters {
   gap: 7px;
@@ -1205,13 +1145,6 @@ body[data-theme="Glass"] {
     inset 0 1px 0 #ffffff75, inset 1px 0 0 #ffffff1c,
     inset -1px -1px 0 #ffffff23, inset 0 -5px 12px #d5ddff0a;
   --depth: 0 10px 26px #05051b38, 0 2px 5px #07032130;
-}
-body[data-theme="Glass"] #aura {
-  background:
-    radial-gradient(ellipse 68% 76% at 0 0, #9d3a63, transparent 81%),
-    radial-gradient(ellipse 60% 70% at 100% 18%, #444b91, transparent 85%),
-    radial-gradient(ellipse 90% 40% at 83% 110%, #185069, transparent),
-    linear-gradient(154deg, #351c40, #111427 65%, #0b1426);
 }
 body[data-theme="Glass"] :is(aside, nav, footer, dialog, .for-you) {
   border-radius: 25px;
@@ -1508,10 +1441,7 @@ body[data-theme="Glass"] {
  --rim:inset 0 1px 0 #ffffff80,inset 1px 0 1px #fff2,inset -1px -1px 1px #eefaff33,inset 0 -6px 14px #e5f5ff08;
  --depth:0 12px 35px #07031d44,0 2px 5px #07032126;
 }
-body[data-theme="Glass"] #aura{
- background:radial-gradient(ellipse 54% 74% at 0% 10%,#932e58,transparent 90%),radial-gradient(ellipse 59% 70% at 99% -5%,#484794,transparent 93%),radial-gradient(ellipse 55% 58% at 90% 110%,#185771,transparent 90%),linear-gradient(135deg,#371934,#15132c 54%,#101a2a)
-}
-body[data-theme="Glass"] :is(.shelf-head button,.greeting .pill,#search){background:var(--lens),#ffffff07;box-shadow:var(--rim);border:1px solid #ffffff1c}
+body[data-theme="Glass"] :is(.shelf-head button,.greeting .pill){background:var(--lens),#ffffff07;box-shadow:var(--lg-sheen);border:1px solid #ffffff1c}
 body[data-theme="Glass"] :is(.rail .art,.mood):after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:var(--rim);background:linear-gradient(135deg,#ffffff19,transparent 36%)}
 body[data-theme="Glass"] .greeting .pill:hover{background-color:#ffffff20}
 @media(max-width:760px){
@@ -1548,21 +1478,6 @@ body[data-theme="Glass"]:not(.fast) {
     radial-gradient(ellipse 40% 8px at 84% 100%,#cdf7ff38,transparent 92%),
     linear-gradient(132deg,#fff2,transparent 24% 74%,#d7ebff15);
   --frost: rgba(12,9,29,calc(.08 + var(--glass)*.49));
-}
-body[data-theme="Glass"]:not(.fast) #aura:before {
-  opacity: .77;
-  background:
-    radial-gradient(ellipse 75% 38% at 65% 126%,transparent 54%,#5cc8ff85 63%,#15264930 69%,#572a7622 77%,transparent 85%),
-    radial-gradient(ellipse 68% 44% at 33% -19%,transparent 49%,#ff91bc69 54%,transparent 60%),
-    radial-gradient(ellipse 107% 123% at -46% 114%,transparent 47%,#270d305c 57%,#ff82af6b 61%,transparent 65%,#140e2b91 75%,transparent 91%),
-    radial-gradient(ellipse 127% 135% at 139% -23%,transparent 52%,#16153588 58%,#81dfff85 62%,transparent 65%,#15143488 72%,#9d83ff70 79%,transparent 84%),
-    radial-gradient(ellipse 53% 60% at 10% -12%,var(--accent),transparent 84%);
-}
-body[data-theme="Glass"]:not(.fast) :is(aside,footer,nav,#search,.shortcuts button,.greeting .pill,.for-you,.record-head) {
-  -webkit-backdrop-filter: blur(calc(var(--blur) * .35)) saturate(145%);
-  backdrop-filter: var(--refraction, brightness(1)) blur(calc(var(--blur) * .11)) saturate(145%);
-  box-shadow:var(--rim);
-  border-color:#ffffff38 #ffffff1f #dceeff38;
 }
 body[data-theme="Glass"]:not(.fast) :is(.shelf-head button,nav button.selected,.links:before,.round) {
   box-shadow:var(--rim),0 3px 8px #09041944;
@@ -1694,7 +1609,7 @@ body.immersive article .line{font-size:clamp(18px,calc(var(--lyrics-size)*1.25),
 @keyframes luma-in{from{opacity:.5;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:no-preference){
 body:not(.fast) article>:is(.now,.panel,.home-view,.grid){animation:luma-in var(--speed) ease-out}
-.cinema22.motion22 #aura{animation:luma-pan 16s ease-in-out infinite alternate;opacity:.68}
+.cinema22.motion22:not([data-theme=Glass]) #aura{animation:luma-pan 16s ease-in-out infinite alternate;opacity:.68}
 }
 
 /* Luma 2.3 · navigation, activity and artwork */
@@ -1722,8 +1637,8 @@ body.panelOpen:not(.immersive,.mini) main{right:300px}
 @media(max-width:760px){body.dock23:not(.mini) nav{border-radius:32px;margin-inline:auto;max-width:min(96vw,490px)}}
 @media(prefers-reduced-motion:no-preference){
 body.motion22:not(.hidden) .artist23 img{animation:luma-pan 18s infinite alternate}
-body.motion22.immersive .line:not(.on){filter:blur(1.25px)}
-body.motion22.immersive .line:hover{filter:none}
+body.motion22.immersive .line:not(.on){opacity:.44}
+body.motion22.immersive .line:hover{opacity:1}
 body.motion22 .line.on{animation:luma-in .28s ease-out}
 body.motion22:not(.hidden) .now>.art img{animation:coverDrift 18s ease-in-out infinite alternate}
 }
@@ -1731,7 +1646,6 @@ body.hidden *,body.hidden #aura {animation-play-state:paused!important;transitio
 
 /* Floating dock and artwork-led playback */
 body[data-theme=Glass] { --bg:#0f0e11; --tint:25,24,28; }
-body[data-theme=Glass] #aura {opacity:.31}
 body[data-theme=Glass] .links button {border-radius:30px}
 body[data-theme=Glass] .links:before {border-radius:30px;background:#ffffff15}
 body[data-theme=Glass] .home-view .rail .art {border-radius:12px}
@@ -1740,7 +1654,7 @@ body[data-theme=Glass] .pulse23 .pill {border-radius:28px;min-height:34px}
 body[data-theme=Glass] .pulse23 .pill:first-child {background:#fff;color:#171317}
 body[data-theme=Glass] .pulse23 .pill:not(:first-child){background:#ffffff0d}
 body[data-theme=Glass] footer .summary .art {border-radius:11px}
-body[data-theme=Glass]:not(.mini) footer {border-radius:38px}
+
 body[data-theme=Glass] .controls :is([data-do=prev],[data-do=next]) svg {fill:currentColor}
 nav, footer.loaded, footer.loaded .summary, #deck .grip, #deck .deck-art {
   touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none
@@ -1924,7 +1838,6 @@ body.immersive #deck .deck-tools {justify-content:center;gap:24px}
 .cinema22 .lyric-tools .summary {min-width:150px;max-width:440px;margin-right:auto;gap:10px}
 .cinema22 .lyric-tools .summary .art{width:38px}
 .cinema22 .lyric-tools .pill{flex:none;white-space:nowrap}
-body.cinema22[data-theme=Glass] #aura{opacity:.65}
 body.cinema22[data-theme=Glass] article .line{font-weight:750;letter-spacing:-.04em}
 body.cinema22.immersive .lyric-tools{max-width:1080px;margin:auto;background:linear-gradient(var(--bg),transparent);border:0;border-radius:0;padding-bottom:28px}
 body.cinema22.immersive .lyric-tools .pill{display:none}

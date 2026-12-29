@@ -257,7 +257,7 @@ export function syncGlass() {
       surfaces.delete(el);
     }
   for (const el of document.querySelectorAll(
-    "aside,footer,nav,#search,.shortcuts button:first-child,.greeting .pill,.record-head,dialog[open],.lyric-tools",
+    "aside,header,footer,nav,dialog[open],.lyric-tools,.queueTools,#panel23",
   )) {
     if (!surfaces.has(el)) {
       surfaces.add(el);

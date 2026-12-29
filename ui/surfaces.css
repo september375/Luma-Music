@@ -64,25 +64,6 @@ body[data-theme="Glass"] .row {
 body[data-theme="Glass"] .row .label b {
   font-size: 1rem;
 }
-body[data-theme="Glass"]:not(.fast)
-  :is(
-    aside,
-    footer,
-    nav,
-    #search,
-    .record-head,
-    .greeting .pill,
-    .shortcuts button,
-    .deck-title button,
-    dialog[open]
-  ) {
-  -webkit-backdrop-filter: blur(min(var(--blur), 9px)) saturate(155%);
-  backdrop-filter: var(--refraction, brightness(1)) blur(min(var(--blur), 8px))
-    saturate(155%);
-  box-shadow:
-    var(--edge),
-    0 5px 16px #05030f27;
-}
 body[data-theme="Glass"]:not(.fast) nav .lens {
   z-index: 0;
   transition: none;
@@ -90,7 +71,6 @@ body[data-theme="Glass"]:not(.fast) nav .lens {
   box-shadow:
     var(--edge),
     0 3px 6px #09041b18;
-  backdrop-filter: var(--refraction, brightness(1)) saturate(128%);
 }
 body[data-theme="Glass"]:not(.fast) nav.holding .lens {
   box-shadow:
@@ -126,9 +106,6 @@ body[data-theme="Glass"] :is(aside, nav, footer) {
 body[data-theme="Glass"] .brand strong {
   font-size: 1.18rem;
   letter-spacing: -0.2px;
-}
-body[data-theme="Glass"] #aura {
-  opacity: 0.41;
 }
 body[data-theme="Glass"] .greeting h1 {
   display: flex;
@@ -743,16 +720,36 @@ body[data-theme] .row.hit25 > button:first-child {
   }
 }
 
-body[data-theme="Glass"][data-view="Library"]:not(.fast) .shortcuts button {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
+body[data-theme="Glass"][data-view="Library"] .shortcuts {
+  padding: 4px 14px;
+  background: var(--glint), #13131f54;
+  border-radius: 19px;
+  border: 1px solid;
+  border-color: #ffffff38 #ffffff0d #ffffff0d #ffffff38;
+  box-shadow: var(--lg-sheen);
+}
+body[data-theme="Glass"][data-view="Library"] .shortcuts button {
+  border-bottom-color: #ffffff18;
+}
+body[data-theme="Glass"][data-view="Library"] .shortcuts button:last-child {
+  border-bottom-color: transparent;
+}
+@media (min-width: 761px) {
+  body[data-theme="Glass"][data-view="Library"]
+    .shortcuts
+    button:nth-last-child(2) {
+    border-bottom-color: transparent;
+  }
 }
 dialog .notices {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
   font-size: 0.88rem;
+}
+body[data-theme="Glass"] .playing b {
+  color: #fff;
+  color: color-mix(in srgb, var(--accent) 28%, white);
 }
 body[data-theme="Glass"] :is(.row, .speed25 button).playing b {
   color: #fff;
@@ -962,23 +959,16 @@ body[data-theme="Glass"]:not(.mini, .immersive) header {
 body[data-theme="Glass"]:not(.mini, .immersive) header > * {
   pointer-events: auto;
 }
-body[data-theme="Glass"]:not(.mini, .immersive) header:before {
-  content: "";
-  position: absolute;
-  inset: 0 0 -12px;
-  background: linear-gradient(180deg, #0c091db0, #0c091c55 58%, transparent);
-  pointer-events: none;
-  z-index: -1;
-}
 body[data-theme="Glass"]:not(.mini, .immersive) article {
   height: 100%;
-  padding-top: var(--headroom);
+  padding-top: calc(var(--headroom) + var(--header-space));
   padding-bottom: calc(var(--bottom) + 24px);
-  scroll-padding-block: calc(var(--headroom) + 9px) calc(var(--bottom) + 9px);
+  scroll-padding-block: calc(var(--headroom) + var(--header-space) + 9px)
+    calc(var(--bottom) + 9px);
   overflow-anchor: none;
 }
 body[data-theme="Glass"].cinema22:not(.immersive) article .lyric-tools {
-  top: calc(var(--headroom) + 6px);
+  top: calc(var(--headroom) + var(--header-space) - 6px);
   margin-top: 6px;
 }
 body[data-theme="Glass"] :is(.lyric-tools, #panel23) {
@@ -1002,89 +992,212 @@ body[data-theme="Glass"] #status {
   }
 }
 
-/* One sampling layer per surface, with light concentrated along the lip.
-   Keep the type, icons and controls outside the filter. */
-body[data-theme="Glass"] {
-  --veil: rgba(15, 13, 32, calc(0.13 + var(--glass) * 0.38));
-  --frost-radius: min(var(--blur), 9px);
-  --glint:
-    radial-gradient(ellipse 48% 9px at 21% -2px, #fff6, transparent 93%),
-    radial-gradient(ellipse 40% 7px at 84% 100%, #ddfaff40, transparent 89%),
-    linear-gradient(136deg, #ffffff22, transparent 27% 70%, #caedff16);
-  --glass-edge:
-    inset 0 1px 1px rgb(255 255 255 / calc(0.28 + var(--reflection, 0.09))),
-    inset 1px 0 1px #f1ffff38, inset -1px 0 1px #d8caff24,
-    inset 0 -1px 1px #ddedff47, inset 0 4px 8px #ffffff05;
-  --glass-shadow: 0 4px 15px #07081728, 0 1px 4px #0607141a;
+/* The ambient blend is composited once behind the app. Both layers are
+   128 x 96 rasters. Never apply a full-window blur or animate a gradient. */
+#aura canvas {
+  display: none;
 }
-body[data-theme="Glass"]:not(.fast, .mini)
+body[data-theme="Glass"] #aura {
+  display: block;
+  background: #11121b;
+  opacity: 0.25;
+  animation: none;
+  transition: none;
+}
+body[data-theme="Glass"].blackout #aura {
+  display: none;
+}
+body[data-theme="Glass"] #aura canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#aura canvas + canvas {
+  opacity: 0;
+}
+body[data-theme="Glass"]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--grain, none);
+}
+body[data-theme="Glass"] {
+  --lg-paper: 14, 14, 23;
+  --lg-sheen: inset 0 1px 0
+    rgb(255 255 255 / calc(0.04 + var(--reflection, 0.1) * 0.6));
+  --glass-edge: var(--lg-sheen), inset 1px 0 1px #ffffff0b;
+  --glass-shadow: 0 8px 24px #05031029;
+  --glint: linear-gradient(126deg, #ffffff13, transparent 32%, #ffffff03);
+  --lg-panel: clamp(0.44, calc(0.55 + (var(--glass) - 0.65) * 0.58), 0.83);
+  --lg-bar: clamp(0.58, calc(0.72 + (var(--glass) - 0.65) * 0.5), 0.9);
+  --lg-overlay: 0.66;
+  --lg-depth: var(--glass-shadow);
+  --header-inset: 16px;
+  --header-space: calc(var(--header-inset) + 14px);
+}
+body[data-theme="Glass"]:not(.mini, .immersive) header {
+  inset: var(--header-inset) 16px auto;
+  padding: 8px 12px;
+  border-radius: 20px;
+  pointer-events: auto;
+}
+body[data-theme="Glass"] #search {
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid #ffffff12;
+  box-shadow: inset 0 1px 2px #09081725;
+  color: var(--ink);
+}
+body[data-theme="Glass"] #search::placeholder {
+  text-overflow: ellipsis;
+  color: #ffffffbf;
+}
+body[data-theme="Glass"] #search:focus {
+  background: rgba(255, 255, 255, 0.105);
+  border-color: #ffffff3b;
+  outline-color: var(--accent);
+}
+body[data-theme="Glass"] :is(aside, header, nav) {
+  --lg-fill: var(--lg-panel);
+  --lg-blur: min(32px, var(--glass-radius));
+}
+body[data-theme="Glass"] footer {
+  --lg-fill: var(--lg-bar);
+  --lg-blur: min(20px, var(--glass-radius));
+  --lg-depth: 0 12px 32px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 3px #0005;
+}
+body[data-theme="Glass"]
+  :is(dialog[open], #panel23, article .lyric-tools, .queueTools) {
+  --lg-fill: var(--lg-overlay);
+  --lg-blur: min(16px, var(--glass-radius));
+  --lg-tint: linear-gradient(#ffffff1a, #ffffff1a);
+  --lg-depth: 0 12px 32px #03020b61;
+  color: var(--ink);
+}
+body[data-theme="Glass"]
   :is(
+    aside,
+    header,
     footer,
     nav,
-    #search,
-    aside,
     dialog[open],
     #panel23,
-    article .lyric-tools
+    article .lyric-tools,
+    .queueTools
   ) {
-  background: var(--glint), var(--veil);
+  background:
+    var(--grain, none), var(--lg-tint, var(--glint)),
+    rgba(var(--lg-paper), var(--lg-fill));
   background-clip: padding-box;
-  border: 1px solid #effaff38;
-  border-color: #ffffff57 #f3efff2e #cddfff40;
-  box-shadow: var(--glass-edge), var(--glass-shadow);
-  -webkit-backdrop-filter: saturate(154%) blur(var(--frost-radius));
-  backdrop-filter: blur(var(--frost-radius)) saturate(154%)
+  border: 1px solid transparent;
+  border-color: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.05)
+    rgba(255, 255, 255, 0.05) rgba(255, 255, 255, 0.22);
+  box-shadow: var(--glass-edge), var(--lg-depth);
+}
+/* Where supported, clip the gradient to the rim. Older engines use
+   the four directional border colors above. */
+@supports (background-clip: border-area) {
+  body[data-theme="Glass"]:not(.leanGlass)
+    :is(
+      aside,
+      header,
+      footer,
+      nav,
+      dialog[open],
+      #panel23,
+      article .lyric-tools,
+      .queueTools
+    ) {
+    border-color: transparent;
+    background:
+      linear-gradient(135deg, #ffffff38, #ffffff0d) border-area,
+      var(--grain, none) padding-box,
+      var(--lg-tint, var(--glint)) padding-box,
+      rgba(var(--lg-paper), var(--lg-fill)) padding-box;
+  }
+}
+body[data-theme="Glass"] .queueTools {
+  position: sticky;
+  top: calc(var(--headroom) + var(--header-space) - 6px);
+  z-index: 2;
+  border-radius: 21px;
+  padding: 8px;
+  gap: 7px;
+}
+body[data-theme="Glass"] .queueTools small {
+  margin-inline: auto 8px;
+}
+/* Limit live sampling to the shell and active overlays. Buttons,
+   artwork tiles and list entries have no individual backdrop layers. */
+body[data-theme="Glass"]:not(.leanGlass, .hidden, .fast)
+  :is(
+    aside,
+    header,
+    footer,
+    nav,
+    dialog[open],
+    #panel23,
+    article .lyric-tools,
+    .queueTools
+  ) {
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--lg-blur)) saturate(1.5)
     var(--refraction, brightness(1));
 }
-body[data-theme="Glass"]:not(.fast, .mini) :is(nav, footer) {
-  text-shadow: 0 1px 4px #09091495;
+body[data-theme="Glass"]:not(.leanGlass, .hidden, .fast):is(
+    .gliding,
+    .movingSheet
+  )
+  :is(
+    aside,
+    header,
+    footer,
+    nav,
+    dialog[open],
+    #panel23,
+    article .lyric-tools,
+    .queueTools
+  ) {
+  -webkit-backdrop-filter: blur(min(6px, var(--lg-blur))) saturate(1.5);
+  backdrop-filter: blur(min(6px, var(--lg-blur))) saturate(1.5);
 }
-body[data-theme="Glass"]:not(.fast, .mini) :is(aside, #panel23) {
-  --veil: rgba(14, 12, 27, calc(0.2 + var(--glass) * 0.38));
+body[data-theme="Glass"].dock23 footer,
+body[data-theme="Glass"] footer,
+body[data-theme="Glass"].fold24 footer.loaded {
+  border-radius: 16px;
 }
-body[data-theme="Glass"]:not(.mini) #search::placeholder {
-  color: #ffffffcc;
-}
-body[data-theme="Glass"]:not(.fast, .mini)
-  :is(#search:focus, article .lyric-tools) {
-  --veil: rgba(20, 17, 36, calc(0.22 + var(--glass) * 0.38));
-}
-body[data-theme="Glass"]:not(.mini) #search:focus {
-  border-color: #ffffff9a;
-  box-shadow:
-    var(--glass-edge),
-    0 0 0 3px #ffffff14,
-    0 5px 15px #120b2736;
-}
-body[data-theme="Glass"]:not(.fast, .mini) dialog[open] {
-  --veil: rgba(19, 17, 34, calc(0.14 + var(--glass) * 0.37));
-  --frost-radius: min(var(--blur), 10px);
-  border-radius: 28px;
-  box-shadow:
-    var(--glass-edge),
-    0 14px 32px #05030e4a;
+body[data-theme="Glass"] dialog[open] {
+  border-radius: 24px;
 }
 body[data-theme="Glass"] dialog::backdrop {
-  background: #08061449;
+  background: #08061245;
 }
-body[data-theme="Glass"]:not(.fast) nav .lens {
-  background: linear-gradient(135deg, #ffffff37, #ffffff14 46%, #e8f6ff26);
+body[data-theme="Glass"] nav .lens {
+  background: linear-gradient(135deg, #ffffff33, #ffffff12 54%, #fff2);
   border: 1px solid #ffffff2c;
   box-shadow:
     var(--glass-edge),
     0 2px 8px #0404171d;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
-body[data-theme="Glass"]:not(.fast) nav.holding .lens {
+body[data-theme="Glass"] nav.holding .lens {
   background: linear-gradient(140deg, #fff6, #fff1 50%, #dbf3ff44);
-  box-shadow:
-    inset 0 1px 2px #fffc,
-    inset 0 -1px 2px #fff7,
-    0 4px 12px #08153335;
 }
-@media (max-width: 760px) {
-  body[data-theme="Glass"]:not(.fast, .mini) dialog[open] {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  body[data-theme="Glass"] {
+    --header-inset: 8px;
+    --header-space: calc(var(--header-inset) + 10px);
+  }
+  body[data-theme="Glass"]:not(.mini, .immersive) header {
+    inset-inline: 12px;
+    padding: 5px 8px;
+    gap: 8px;
+    border-radius: 19px;
+  }
+  body[data-theme="Glass"] dialog[open] {
     width: calc(100% - 20px);
     margin: auto auto max(10px, env(safe-area-inset-bottom));
     padding: 14px 15px 16px;
@@ -1093,36 +1206,114 @@ body[data-theme="Glass"]:not(.fast) nav.holding .lens {
   }
 }
 @media (max-width: 760px) and (min-height: 521px) {
-  body.fold24[data-theme="Glass"]:not(.mini, .fast)
+  body.fold24[data-theme="Glass"]:not(.mini, .immersive) nav {
+    background: none !important;
+    box-shadow: none;
+    border: 0;
+  }
+  body.fold24[data-theme="Glass"]:not(.mini)
     nav
     :is(button.selected, button:last-child) {
-    background: var(--glint), rgba(24, 21, 39, 0.41);
-    -webkit-backdrop-filter: saturate(145%) blur(min(7px, var(--blur)));
-    backdrop-filter: saturate(145%) blur(min(7px, var(--blur)));
-    border-color: #ffffff55 #fff2 #fff3;
-    box-shadow: var(--glass-edge), var(--glass-shadow);
+    background: var(--glint), rgba(22, 20, 38, 0.88);
+    border-color: #ffffff38 #ffffff0d #ffffff0d #ffffff38;
+    box-shadow: var(--glass-edge);
   }
 }
-/* While scrolling or dragging use one inexpensive blur, not a new lens map. */
-body[data-theme="Glass"]:not(.fast):is(.gliding, .leanGlass, .movingSheet)
+
+/* The low-power tier uses the same precomputed album wash and edge light.
+   It has no per-frame sampling, SVG maps or live grain generation. */
+body[data-theme="Glass"].leanGlass {
+  --lg-panel: 0.86;
+  --lg-bar: 0.9;
+  --lg-overlay: 0.9;
+  --glass-shadow: 0 3px 10px #0606132b;
+}
+body[data-theme="Glass"].leanGlass
   :is(
+    aside,
+    header,
     nav,
     footer,
-    #search,
-    aside,
     dialog[open],
+    #panel23,
     article .lyric-tools,
-    .greeting .pill,
-    .record-head,
-    .for-you
+    .queueTools
   ) {
-  -webkit-backdrop-filter: blur(min(var(--blur), 5px)) saturate(136%);
-  backdrop-filter: blur(min(var(--blur), 5px)) saturate(136%);
-}
-body[data-theme="Glass"]:not(.fast).gliding
-  :is(.shortcuts button, .record-head, .for-you, .greeting .pill) {
+  background:
+    var(--grain, none),
+    var(--lg-tint, var(--glint)),
+    linear-gradient(
+      rgba(var(--lg-paper), var(--lg-fill)),
+      rgba(var(--lg-paper), var(--lg-fill))
+    ),
+    var(--static-wash, none) center / 100% 100%,
+    #151422;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+body[data-theme="Glass"].leanGlass footer {
+  --lg-depth: 0 5px 14px #0005;
+}
+body[data-theme="Glass"] :is(.panel, .record-head, .for-you, .greeting .pill) {
+  border-color: #ffffff38 #ffffff0d #ffffff0d #ffffff38;
+  box-shadow: var(--lg-sheen);
+}
+/* Inline volume stays usable. Its speaker opens the larger sheet. */
+.volume > button {
+  min-width: 28px;
+  min-height: 32px;
+  padding: 4px;
+}
+.volume input {
+  min-width: 0;
+}
+.volumeSheet {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin: 18px 0;
+}
+.volumeSheet .volume {
+  flex: 1;
+  max-width: none;
+}
+.volumeSheet #level {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+body[data-theme="Glass"] .row {
+  border-radius: 17px;
+  border-bottom-color: transparent;
+}
+body[data-theme="Glass"] .row:is(:hover, :focus-within) {
+  background: #ffffff13;
+}
+body[data-theme="Glass"] .row.playing {
+  background: linear-gradient(112deg, #ffffff24, #ffffff09);
+}
+body[data-theme="Glass"] .row .art {
+  border-radius: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-theme="Glass"]:not(.quiet) .row {
+    transition:
+      background-color var(--tap) ease,
+      transform var(--tap) ease;
+  }
+  body[data-theme="Glass"]:not(.quiet) .controls button {
+    transition:
+      transform var(--tap) cubic-bezier(0.21, 0.82, 0.35, 1.12),
+      background-color var(--tap);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body[data-theme="Glass"]:not(.quiet) .controls button:hover {
+      transform: scale(1.045);
+    }
+  }
+  body[data-theme="Glass"]:not(.quiet) .controls button:active {
+    transform: scale(0.93);
+  }
 }
 body[data-theme="Glass"]:not(.fast) #deck:not(.raised) {
   border-radius: 30px 30px 0 0;
@@ -1162,18 +1353,8 @@ body[data-theme="Glass"] #back button {
   background: var(--glint), #1513256b;
   box-shadow: var(--glass-edge);
 }
-body[data-theme="Glass"]:not(.fast) #back button {
-  -webkit-backdrop-filter: blur(7px);
-  backdrop-filter: blur(7px);
-}
 body[data-theme="Glass"] header #add button {
   border-radius: 50%;
-}
-body[data-theme="Glass"] .row.playing {
-  border-radius: 16px;
-}
-body[data-theme="Glass"] .row:focus-within {
-  border-radius: 16px;
 }
 @media (max-width: 760px) and (min-height: 521px) {
   body[data-theme="Glass"].fold24:not(.mini, .immersive) main:after {
@@ -1376,64 +1557,9 @@ body.quiet .links:before {
 
 @media (max-width: 760px) and (min-height: 521px) {
   body.fold24[data-theme="Glass"]:not(.mini, .immersive) nav {
-    background: none !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
-}
-@supports not (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  body[data-theme="Glass"]:not(.fast, .mini)
-    :is(
-      footer,
-      nav,
-      #search,
-      aside,
-      dialog[open],
-      #panel23,
-      article .lyric-tools
-    ) {
-    --veil: rgba(22, 20, 40, 0.76);
-  }
-}
-
-/* Lightweight Windows effects. Keep the floating layout, album palette
-   and edge light without resampling the scroll area on every frame. */
-body.pcLight * {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-body.pcLight[data-theme="Glass"]:not(.fast, .blackout) #aura {
-  background:
-    radial-gradient(ellipse 86% 92% at 0 0, var(--accent), transparent 86%),
-    linear-gradient(123deg, #321d3c, #292c5a 70%, #135064);
-  opacity: 0.32;
-  transition: none;
-}
-body.pcLight[data-theme="Glass"] #aura::before {
-  content: none;
-}
-body.pcLight[data-theme="Glass"]:not(.fast) {
-  --glass-edge: inset 0 1px 0 #ffffff3b, inset 0 -1px 0 #b2ccf823;
-  --glass-shadow: 0 2px 6px #0808152e;
-  --glint: linear-gradient(130deg, #ffffff14, transparent 36%, #b1c6ff0a);
-}
-body.pcLight[data-theme="Glass"]:not(.fast)
-  :is(
-    footer,
-    nav,
-    #search,
-    aside,
-    dialog[open],
-    #panel23,
-    article .lyric-tools
-  ) {
-  --veil: rgba(21, 19, 36, calc(0.68 + var(--glass) * 0.28));
-}
-body.pcLight[data-theme="Glass"]:not(.fast) :is(#search:focus, dialog[open]) {
-  --veil: rgba(22, 20, 38, 0.95);
-}
-body.pcLight[data-theme="Glass"]:not(.fast) #back button {
-  background: #1b192fdf;
 }
 body.pcLight :is(.art, .row, .card, .speed25 button, .home-song) {
   box-shadow: none;
@@ -1462,6 +1588,163 @@ body.pcLight[data-theme="Glass"] #status:not(:empty) {
   background: #171529f0;
   box-shadow: inset 0 0 0 1px #ffffff1a;
 }
-body.pcLight[data-theme="Glass"]:not(.fast) #search {
-  --veil: rgba(24, 21, 41, calc(0.83 + var(--glass) * 0.14));
+/* One preblurred copy of the active sleeve. The cover itself remains sharp. */
+body[data-theme="Glass"] footer.loaded .summary,
+body[data-theme="Glass"] .lyric-tools .summary {
+  position: relative;
+  isolation: isolate;
+}
+body[data-theme="Glass"] footer.loaded .summary::before,
+body[data-theme="Glass"] .lyric-tools .summary::before,
+body[data-theme="Glass"] #deck .deck-art::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  background: var(--cover-glow, none) center / 100% 100% no-repeat;
+  opacity: 0.4;
+}
+body[data-theme="Glass"] footer.loaded .summary::before,
+body[data-theme="Glass"] .lyric-tools .summary::before {
+  width: 78px;
+  height: 78px;
+  left: -9px;
+  top: calc(50% - 34px);
+}
+@media (max-width: 760px) {
+  body[data-theme="Glass"] footer.loaded .summary::before {
+    width: 68px;
+    height: 68px;
+    left: -8px;
+    top: calc(50% - 30px);
+  }
+}
+body[data-theme="Glass"] #deck {
+  overflow-x: hidden;
+  background: #090911;
+  --sleeve-size: min(43vw, 70vh, 620px);
+}
+body[data-theme="Glass"] #deck:before,
+body[data-theme="Glass"] #deck:after {
+  content: "";
+  inset: 0;
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    var(--grain, none),
+    linear-gradient(#070712a8, #080715d1),
+    var(--previous-wash, linear-gradient(125deg, var(--accent), #38345b))
+      center / 100% 100%;
+}
+body[data-theme="Glass"] #deck:after {
+  background:
+    var(--grain, none),
+    linear-gradient(#070712a8, #080715d1),
+    var(--wash, linear-gradient(125deg, var(--accent), #38345b)) center / 100%
+      100%;
+}
+body[data-theme="Glass"] #deck .deck-art {
+  isolation: isolate;
+  overflow: hidden;
+  mask-image: none;
+  -webkit-mask-image: none;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+}
+body[data-theme="Glass"] #deck .deck-art::before {
+  width: calc(var(--sleeve-size) * 1.56);
+  height: calc(var(--sleeve-size) * 1.56);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -46%);
+}
+body[data-theme="Glass"] #deck .deck-art::after {
+  content: none;
+}
+body[data-theme="Glass"] #deck .deck-art > .art {
+  position: relative;
+  inset: auto;
+  width: var(--sleeve-size);
+  height: var(--sleeve-size);
+  border-radius: 5.5%;
+  box-shadow:
+    0 18px 42px #03010847,
+    inset 0 1px 1px #fff3;
+}
+body[data-theme="Glass"] #deck .deck-art img {
+  object-position: center;
+}
+body[data-theme="Glass"] #deck .deck-art .logo {
+  width: 40%;
+  height: auto;
+}
+body[data-theme="Glass"] #deck .grip {
+  background: none;
+  color: #ffffffba;
+}
+body[data-theme="Glass"] #deck .deck-info {
+  z-index: 1;
+}
+body[data-theme="Glass"] #deck .controls button.round {
+  border: 1px solid;
+  border-color: #ffffff38 #ffffff0d #ffffff0d #ffffff38;
+  background: var(--glint), #ffffff1f;
+  width: clamp(52px, 8vh, 68px);
+  height: clamp(52px, 8vh, 68px);
+  border-radius: 50%;
+  box-shadow:
+    var(--lg-sheen),
+    0 5px 18px #0002;
+}
+body[data-theme="Glass"] #deck .controls button.round svg {
+  width: min(40px, 100%);
+  height: min(40px, 100%);
+}
+body[data-theme="Glass"] #deck .deck-info .verse {
+  color: #ffffffc9;
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 520px) {
+  body[data-theme="Glass"] #deck {
+    --sleeve-size: min(85vw, 42vh);
+    --cover-top: calc(clamp(65px, 10vh, 104px) + env(safe-area-inset-top));
+  }
+  body[data-theme="Glass"] #deck .deck-art {
+    top: 0;
+    padding-top: var(--cover-top);
+    height: calc(var(--sleeve-size) + var(--cover-top) + 112px);
+    align-items: start;
+  }
+  body[data-theme="Glass"] #deck .deck-art::before {
+    top: calc(var(--cover-top) + var(--sleeve-size) * 0.5);
+  }
+  body[data-theme="Glass"] #deck .deck-info {
+    padding-top: calc(var(--cover-top) + var(--sleeve-size) + 20px);
+    width: 85%;
+  }
+  body[data-theme="Glass"] #deck .controls {
+    margin: clamp(8px, 1.9vh, 20px) auto;
+  }
+  body[data-theme="Glass"] #deck .verse {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait) and (min-height: 740px) {
+  body[data-theme="Glass"] #deck .volume {
+    display: flex;
+    margin: 6px 0 16px;
+  }
+}
+@media (max-height: 680px) and (orientation: portrait) {
+  body[data-theme="Glass"] #deck {
+    --sleeve-size: min(78vw, 37vh);
+    --cover-top: calc(56px + env(safe-area-inset-top));
+  }
+  body[data-theme="Glass"] #deck .deck-info {
+    padding-top: calc(var(--cover-top) + var(--sleeve-size) + 10px);
+  }
+  body[data-theme="Glass"] #deck .controls {
+    margin: 5px auto;
+  }
 }

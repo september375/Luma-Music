@@ -1,3 +1,4 @@
+mod artwork;
 mod audio;
 mod database;
 mod innertube;
@@ -97,6 +98,7 @@ pub fn run() {
             integrations::latest_version,
             integrations::open_releases,
             integrations::signed_update,
+            artwork::cover_sample,
             audio::decode_audio,
             library,
             music_browse,

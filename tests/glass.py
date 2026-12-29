@@ -24,7 +24,10 @@ with sync_playwright() as pw:
     def switch_views():
         for tab in (3,0):
             page.click(f'nav [data-do="nav:{tab}"]')
-            page.wait_for_function('document.querySelector(".greeting .pill,.shortcuts button")?.style.getPropertyValue("--refraction")')
+            page.wait_for_selector('.greeting .pill,.shortcuts button')
+            assert page.locator('.greeting .pill,.shortcuts button').evaluate_all(
+                '''items=>items.every(el=>!el.style.getPropertyValue("--refraction")
+                    && getComputedStyle(el).backdropFilter==="none")''')
     switch_views()
     built=page.evaluate("encoded")
     switch_views()
@@ -34,7 +37,7 @@ with sync_playwright() as pw:
     assert page.locator("feDisplacementMap").count()==0
     page.evaluate("""delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))""")
     page.wait_for_function('document.querySelector("nav").style.getPropertyValue("--refraction")')
-    page.add_style_tag(content='#aura{background:repeating-linear-gradient(115deg,#181830 0 10px,#abdeff 11px 16px,#181830 18px 40px)!important}#aura:before{display:none}')
+    page.add_style_tag(content='#aura{background:repeating-linear-gradient(115deg,#181830 0 29px,#abdeff 30px 66px,#181830 67px 120px)!important}#aura:before,#aura canvas{display:none!important}')
     nav = page.locator("nav")
     page.wait_for_timeout(350)
     bent = nav.screenshot()

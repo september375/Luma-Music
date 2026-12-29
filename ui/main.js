@@ -15,6 +15,7 @@ import iconsLicense from "../docs/Material-Icons-LICENSE.txt";
 import { menuMotion, reveal } from "./motion.js";
 import { rounded } from "./glyphs.js";
 import { syncGlass } from "./glass.js";
+import { createAmbient } from "./ambient.js";
 import {
   remember,
   mixResults,
@@ -187,6 +188,7 @@ const lightDefault =
 const pcLight = () => onWindows && s.pref.pcLight;
 const defaults = () => ({
   pcLight: lightDefault,
+  reduceTransparency: false,
   theme: "Glass",
   oled: false,
   reflect: 35,
@@ -352,43 +354,65 @@ const constrained =
 const mobile = () =>
   matchMedia("(max-width: 760px), (pointer:coarse) and (max-height:520px)")
     .matches;
-// Downsample once per cover. Upscaling the tiny colour field produces
-// diffuse light without a full-window animated blur pass.
-let lastCover = "";
-async function ambience() {
-  const key =
-    s.pref.theme === "Glass" &&
-    !s.pref.fast &&
-    s.pref.auto &&
-    player.current?.color
-      ? s.id
-      : "";
-  if (key === lastCover) return;
-  lastCover = key;
-  const style = $("#aura").style;
-  style.removeProperty("--ambience");
-  $("#deck").style.removeProperty("--wash");
-  if (!key) return;
-  const blob = await media((player.current?.custom || key) + ":144");
-  if (!blob || lastCover !== key) return;
-  const img = new Image();
-  img.src = URL.createObjectURL(blob);
-  try {
-    await img.decode();
-    if (lastCover !== key) return;
-    const c = document.createElement("canvas");
-    c.width = c.height = 4;
-    const ctx = c.getContext("2d");
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, 0, 0, 4, 4);
-    const wash = "url(" + c.toDataURL() + ")";
-    style.setProperty("--ambience", wash);
-    $("#deck").style.setProperty("--wash", wash);
-  } finally {
-    URL.revokeObjectURL(img.src);
-  }
+const ambient = createAmbient($("#aura"), $("#deck"));
+const reduceGlass = matchMedia("(prefers-reduced-transparency: reduce)");
+const canBlur =
+  CSS.supports("backdrop-filter", "blur(1px)") ||
+  CSS.supports("-webkit-backdrop-filter", "blur(1px)");
+function staticGlass() {
+  const p = s.pref;
+  return (
+    (onWindows ? p.pcLight : p.reduceTransparency) ||
+    p.fast ||
+    p.battery ||
+    !canBlur ||
+    reduceGlass.matches
+  );
 }
+reduceGlass.addEventListener?.("change", () => {
+  theme();
+  syncGlass();
+});
 
+async function sampleCover(id, url) {
+  if (id) {
+    const localCover = (await media(id + ":144")) || (await media(id + ":640"));
+    if (localCover) return localCover;
+  }
+  if (!url) return;
+  // The native command is a size-limited image request, separate from audio.
+  if (native) {
+    const data = await call("cover_sample", { url });
+    return new Blob([Array.isArray(data) ? Uint8Array.from(data) : data]);
+  }
+  const response = await fetch(url, {
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  if (response.ok) return response.blob();
+}
+function ambience() {
+  const t = player.current;
+  const p = s.pref;
+  const useArt = t && p.auto && p.theme === "Glass" && !p.oled;
+  const cached = useArt && isMusicId(t.id) ? songCopy(t) : null;
+  const id =
+    useArt &&
+    (t.custom || (cached?.downloaded && cached.id) || (t.color && t.id));
+  const url =
+    useArt &&
+    !t.custom &&
+    (artSources({ art: t.art || t.cover }, 144)[0] || "");
+  return ambient({
+    enabled: p.theme === "Glass" && !p.oled,
+    key: id || url ? JSON.stringify([t.id, id, url, t.color]) : "",
+    animate:
+      !!p.motion &&
+      !staticGlass() &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches,
+    load: () => sampleCover(id, url),
+  });
+}
 function theme() {
   document.body.classList.toggle("dock23", s.dock23 !== false);
   ambience().catch(() => {});
@@ -397,7 +421,7 @@ function theme() {
     r = b.style;
   b.dataset.theme = p.theme;
   b.classList.toggle("pcLight", pcLight());
-  b.classList.toggle("leanGlass", !!p.battery || pcLight());
+  b.classList.toggle("leanGlass", staticGlass());
   b.classList.toggle("quiet", p.fast || p.battery || !p.motion);
   r.setProperty(
     "--tap",
@@ -409,6 +433,7 @@ function theme() {
   b.classList.toggle("mini", mini);
   r.setProperty("--accent", (p.auto && player.current?.color) || p.accent);
   r.setProperty("--glass", p.glass / 100);
+  r.setProperty("--glass-radius", p.blur + "px");
   r.setProperty("--blur", p.fast ? "0px" : p.blur * 0.5 + "px");
   r.setProperty(
     "--cover-fade",
@@ -1106,7 +1131,9 @@ function trackTable(tracks, beforeRows = "") {
     );
   }
   return (
-    '<div class="actions">' +
+    (view === "Playback Queue"
+      ? '<div class="actions queueTools">'
+      : '<div class="actions">') +
     pill("all", Play, "Play all", "primary") +
     pill("mix", Shuffle, "Shuffle") +
     "<small>" +
@@ -2100,8 +2127,8 @@ function controls(big = false) {
 function progress() {
   return '<div class="progress"><small class="elapsed"></small><input aria-label="Seek" type="range" class="seek" min="0" step=".1"><small class="duration"></small></div>';
 }
-function volume() {
-  return `<span class="volume">${icon(Volume2)}<input aria-label="Volume" type="range" min="0" max="1" step=".01" value="${s.volume}"></span>`;
+function volume(expanded = false) {
+  return `<span class="volume">${expanded ? icon(Volume2) : btn("volumeSheet", Volume2, "Volume and devices")}<input aria-label="Volume" type="range" min="0" max="1" step=".01" value="${s.volume}"></span>`;
 }
 function like(id) {
   return btn(
@@ -2260,7 +2287,7 @@ function settings() {
   const field = (k, l, type = "checkbox", a = 0, b = 100) =>
     `<label>${l}<input data-pref="${k}" type="${type}" ${type === "checkbox" ? (p[k] ? "checked" : "") : `min="${a}" max="${b}" value="${esc(k.startsWith("eq") ? p.eq[k[2]] : p[k])}"`}></label>`;
   return `<section class="panel">${plusSettings(field)}<h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
-${(onWindows ? field("pcLight", "Lightweight Windows effects") : "") + field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
+${field(onWindows ? "pcLight" : "reduceTransparency", "Reduce transparency / Low-power graphics") + field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
 ${extras(field)}<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
@@ -2823,6 +2850,15 @@ async function action(code) {
   if (k.startsWith("z")) return experience(k, a, p);
   if (k.startsWith("x")) return extended(k, a, p);
   switch (k) {
+    case "volumeSheet":
+      return popup(
+        '<h2>Volume</h2><div class="volumeSheet">' +
+          volume(true) +
+          '<span id="level">' +
+          Math.round(s.volume * 100) +
+          "%</span></div>" +
+          pill("connect", Radio, "Luma Connect"),
+      );
     case "studio":
       return go("Listening room");
     case "smart":
@@ -3511,6 +3547,8 @@ document.oninput = (e) => {
   if (el.matches(".seek")) player.seek(+el.value);
   if (el.matches(".volume input")) {
     s.volume = +el.value;
+    const level = $("#level");
+    if (level) level.textContent = Math.round(s.volume * 100) + "%";
     all(".volume input").forEach((i) => (i.value = s.volume));
     player.apply();
   }
@@ -3533,7 +3571,12 @@ document.oninput = (e) => {
       if (s.pref.discord && !s.pref.client) run("discordId");
       presence();
     }
-    if (k === "fast" || k === "battery" || k === "pcLight") {
+    if (
+      k === "fast" ||
+      k === "battery" ||
+      k === "pcLight" ||
+      k === "reduceTransparency"
+    ) {
       // The settings panel is already mounted. Keep the scroll position and focus.
       syncGlass();
       spectrum();
@@ -3804,17 +3847,11 @@ function arrangeHome() {
 function applyStyle(pref) {
   const b = document.body;
   b.classList.toggle("blackout", pref.oled);
-  b.classList.toggle(
-    "liveArt",
-    pref.animate && !pref.fast && !pref.battery && !pcLight(),
-  );
+  b.classList.toggle("liveArt", pref.animate && !staticGlass());
   b.classList.toggle("railSide", pref.rail);
   b.style.setProperty("--reflection", String(pref.reflect / 350));
   b.style.fontFamily = pref.font;
-  b.classList.toggle(
-    "motion22",
-    pref.canvas22 && !pref.fast && !pref.battery && !pref.oled && !pcLight(),
-  );
+  b.classList.toggle("motion22", pref.canvas22 && !pref.oled && !staticGlass());
   b.style.setProperty("--lyrics-font", pref.lyricFont || "inherit");
   b.style.setProperty("--lyrics-size", pref.lyricSize + "px");
   b.style.setProperty("--lyrics-align", pref.lyricAlign);
@@ -3822,7 +3859,7 @@ function applyStyle(pref) {
     pref.fast ||
     pref.battery ||
     pref.oled ||
-    (pcLight() && pref.bg.startsWith("video"))
+    (staticGlass() && pref.bg.startsWith("video"))
       ? ""
       : pref.bg;
   if (next !== background) {
@@ -3894,7 +3931,7 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma 2.5.3</h2><div class="actions">' +
+    '<h2>Luma 2.5.4</h2><div class="actions">' +
     act23("Hub", "Open hub") +
     act23("Studio", "Theme studio") +
     act23("Cloud", "Library sync") +

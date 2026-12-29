@@ -77,7 +77,12 @@ with sync_playwright() as pw:
           c.fillRect(0,0,1,1);
           return c.getImageData(0,0,1,1).data[3]/255;
         }""")
-        assert 0.20 <= alpha < 0.60, alpha
+        assert abs(alpha - 0.66) < 0.01, alpha
+        assert page.locator('dialog').evaluate('''e=>{
+          const s = getComputedStyle(e);
+          return s.backdropFilter.includes("blur(16px)") &&
+             s.backgroundImage.includes("255, 255, 255, 0.1");
+        }''')
         before = page.locator("dialog").screenshot(animations="disabled")
         a.evaluate("e=>e.style.setProperty('--fixture','#6f1327')")
         page.wait_for_timeout(130)
