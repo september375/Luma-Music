@@ -36,6 +36,8 @@ with sync_playwright() as pw:
         if ram == cores == 4:
             page.wait_for_timeout(400)
             assert not page.locator("feDisplacementMap").count()
+            assert page.locator("body.leanGlass:not(.solidGlass)").count()==1
+            assert page.locator("footer").evaluate("el=>!!el.style.getPropertyValue('--album-rim')")
             assert page.evaluate("""()=>['footer','aside','#search'].every(
               sel=>getComputedStyle(document.querySelector(sel)).backdropFilter==='none')""")
             assert not page.locator("body.motion22,body.liveArt").count()

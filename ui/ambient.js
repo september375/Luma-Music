@@ -1,6 +1,6 @@
 // All sampling and blur happens on small, fixed-size buffers when a cover
 // changes. Only the opacity of the two finished images is animated.
-const fallback = ["#b34f79", "#4268ab", "#8351a6", "#197c8a"];
+const fallback = ["#c25097", "#456fe5", "#8151da", "#189ab2"];
 const squareDistance = (a, b) =>
   (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 const hex = (rgb) =>
@@ -96,7 +96,8 @@ function surface(width, height = width) {
 }
 
 function field(colors) {
-  const ctx = surface(128, 96);
+  const ctx = surface(448, 336);
+  ctx.scale(3.5, 3.5);
   ctx.fillStyle = colors[0];
   ctx.fillRect(0, 0, 128, 96);
   const spots = [
@@ -113,6 +114,29 @@ function field(colors) {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 96);
   });
+  // Soft overlapping bands supply contours for the frosted rims to refract.
+  // Paint just once per cover at a fraction of the window resolution.
+  ctx.fillStyle = "#080b26a0";
+  ctx.fillRect(0, 0, 128, 96);
+  for (const [x, y, w, h, turn, i] of [
+    [65, 47, 102, 38, -0.67, 1],
+    [106, 76, 68, 47, -0.43, 2],
+    [10, 92, 110, 23, -0.28, 0],
+  ]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    ctx.scale(w, h);
+    const ring = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    ring.addColorStop(0, colors[i] + "04");
+    ring.addColorStop(0.74, colors[i] + "17");
+    ring.addColorStop(0.96, colors[i] + "48");
+    ring.addColorStop(0.991, "#ffffff24");
+    ring.addColorStop(1, "#ffffff00");
+    ctx.fillStyle = ring;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
   return ctx.canvas;
 }
 
@@ -161,6 +185,7 @@ export function createAmbient(aura, deck) {
     active = false,
     texture;
   const cache = new Map();
+  const encoded = new WeakMap();
   function show(sample, animate) {
     // Flatten the in-flight blend on rapid skips so the next fade begins
     // exactly where the last one left off. Never retain more than two layers.
@@ -174,12 +199,17 @@ export function createAmbient(aura, deck) {
     }
     const wash = sample?.wash || initial;
     const prior = deck.style.getPropertyValue("--wash");
-    const next = 'url("' + wash.toDataURL() + '")';
+    if (!encoded.has(wash))
+      encoded.set(wash, 'url("' + wash.toDataURL("image/jpeg", 0.94) + '")');
+    const next = encoded.get(wash);
     deck.style.setProperty("--previous-wash", prior || next);
     deck.style.setProperty("--wash", next);
     document.body.style.setProperty("--static-wash", next);
     document.body.style.setProperty("--cover-glow", sample?.glow || "none");
-    aura.dataset.palette = (sample?.palette || fallback).join(" ");
+    const palette = sample?.palette || fallback;
+    aura.dataset.palette = palette.join(" ");
+    palette.forEach((v, i) => document.body.style.setProperty("--tone" + i, v));
+    aura.dispatchEvent(new CustomEvent("palette", { detail: wash }));
     if (!animate || !top.animate || document.hidden) {
       bottom.drawImage(wash, 0, 0);
       deck.style.setProperty("--previous-wash", next);
@@ -257,7 +287,7 @@ export function createAmbient(aura, deck) {
       ctx.drawImage(image, 0, 0, 48, 48);
       const palette = dominantColors(ctx.getImageData(0, 0, 48, 48).data);
       const sample = { palette, wash: field(palette), glow: glow(ctx.canvas) };
-      if (cache.size >= 6) cache.delete(cache.keys().next().value);
+      if (cache.size >= 4) cache.delete(cache.keys().next().value);
       cache.set(key, sample);
       show(sample, animate);
     } catch {

@@ -14,6 +14,7 @@ import fontLicense from "luma-font-license";
 import iconsLicense from "../docs/Material-Icons-LICENSE.txt";
 import { menuMotion, reveal } from "./motion.js";
 import { rounded } from "./glyphs.js";
+import { installSpatial, swapResults, withMotion } from "./spatial.js";
 import { syncGlass } from "./glass.js";
 import { createAmbient } from "./ambient.js";
 import {
@@ -189,6 +190,7 @@ const pcLight = () => onWindows && s.pref.pcLight;
 const defaults = () => ({
   pcLight: lightDefault,
   reduceTransparency: false,
+  nativeTabs: true,
   theme: "Glass",
   oled: false,
   reflect: 35,
@@ -362,7 +364,9 @@ const canBlur =
 function staticGlass() {
   const p = s.pref;
   return (
-    (onWindows ? p.pcLight : p.reduceTransparency) ||
+    pcLight() ||
+    p.reduceTransparency ||
+    p.oled ||
     p.fast ||
     p.battery ||
     !canBlur ||
@@ -422,6 +426,17 @@ function theme() {
   b.dataset.theme = p.theme;
   b.classList.toggle("pcLight", pcLight());
   b.classList.toggle("leanGlass", staticGlass());
+  b.classList.toggle(
+    "solidGlass",
+    !!(
+      p.reduceTransparency ||
+      reduceGlass.matches ||
+      p.fast ||
+      p.battery ||
+      p.oled
+    ),
+  );
+  b.classList.toggle("webDock", p.nativeTabs === false);
   b.classList.toggle("quiet", p.fast || p.battery || !p.motion);
   r.setProperty(
     "--tap",
@@ -882,6 +897,27 @@ function speedDial(recent, liked) {
     "</div></section>"
   );
 }
+// The full-width layout has a separate listening surface. Reuse the existing
+// track resolver and controls so the artwork never starts a second player.
+function focusCard() {
+  const t = deckTrack();
+  if (!t || isLegacy(t.id)) return "";
+  const stack = ids(
+    s.queue.slice(
+      Math.max(0, s.queue.indexOf(t.id) + 1),
+      Math.max(0, s.queue.indexOf(t.id) + 1) + 2,
+    ),
+  ).filter((x) => x.id !== t.id);
+  const active = player.current?.id === t.id || s.id === t.id;
+  return `<button class="focus26" data-do="${active ? "now" : "play:" + esc(t.id)}">
+    <span class="stack26">${stack
+      .reverse()
+      .map((x) => art(x))
+      .join("")}${art(t, true)}</span>
+    <span class="focus-text"><small>${active ? (player.playing ? "Now playing" : "Continue listening") : "From your library"}</small>
+    ${label(t)}<span class="focus-go">${icon(active ? Expand : Play)}${active ? "Open player" : "Play song"}</span></span>
+  </button>`;
+}
 function home() {
   const hour = new Date().getHours();
   const greeting =
@@ -899,8 +935,7 @@ function home() {
   return `<div class="home-view"><div class="hero greeting"><h1><img class="mark25" alt="" src="logo.svg">${greeting}</h1><div>${btn("import", Plus, "Import music", "Import", "pill")}${btn("nav:1", Compass, "Discover", "Discover", "pill")}</div></div>
  ${(s.pins || []).length ? '<div class="actions">' + s.pins.map((v, i) => pill("xPinOpen:" + i, v.kind == "artist" ? Mic2 : Disc3, v.name)).join("") + "</div>" : ""}
  ${feature24}
- ${speedDial(recent, loved)}
- ${pulseHome()}
+ ${s.pref.theme === "Glass" ? pulseHome() + '<div class="stage26">' + focusCard() + speedDial(recent, loved) + "</div>" : speedDial(recent, loved) + pulseHome()}
  ${songShelf("recent", "Recently played", recent.length === 1 && s.tracks.length > 1 ? [] : recent)}
  ${recent.length < 2 ? songShelf("fresh", "Recently added", s.tracks.slice(-14).reverse()) : ""}
  ${shelf("moods", "Mixes by mood", landscapes)}
@@ -1486,8 +1521,9 @@ function resultsBody() {
 function renderRemote() {
   const box = $("#remoteResults");
   if (!box) return;
-  box.innerHTML = resultsBody();
-  if (!busy && remote.length) reveal(box, motionTime(1.6), "results");
+  const handedOff = swapResults(box, resultsBody());
+  if (!handedOff && !busy && remote.length)
+    reveal(box, motionTime(1.6), "results");
   highlight();
   watch(box);
 }
@@ -1496,7 +1532,7 @@ function refreshMatches() {
   const box = $("#matches");
   if (!box) return;
   collection = [];
-  box.innerHTML = searchBody();
+  swapResults(box, searchBody());
   watch(box);
   highlight();
 }
@@ -2022,6 +2058,9 @@ player.onTrack = (a) => {
   };
 };
 function draw() {
+  const oldResults =
+    view === document.body.dataset.view &&
+    article.querySelector(".song-loading:not(.departing26)");
   document.body.dataset.view = view;
   renderedLyrics = view === "Lyrics" ? player.current : null;
   syncLyricArt();
@@ -2041,7 +2080,7 @@ function draw() {
       : view === "album" || view === "artist"
         ? arg
         : view;
-  article.innerHTML =
+  const markup26 =
     (view === "Home" || view === "Lyrics"
       ? ""
       : "<h1>" + esc(title) + "</h1>") +
@@ -2063,6 +2102,8 @@ function draw() {
             : view === "Listening room"
               ? studio()
               : localPage());
+  if (oldResults) swapResults(article, markup26);
+  else article.innerHTML = markup26;
   if (view === "Search") {
     const selected = article.querySelector(".filters .primary");
     if (selected)
@@ -2136,7 +2177,7 @@ function like(id) {
     Heart,
     s.likes.includes(id) ? "Unlike" : "Like",
     "",
-    s.likes.includes(id) ? "on heart" : "",
+    s.likes.includes(id) ? "on heart" : "heart",
   );
 }
 let previousBar = "",
@@ -2146,6 +2187,18 @@ function bar() {
   presence();
   const t = player.current || byId(s.queue[0]) || s.tracks[0];
   const footer = $("footer");
+  const focus = $(".stage26 .focus26");
+  if (
+    focus &&
+    (previousSong !== t?.id || focus.dataset.playing !== String(player.playing))
+  ) {
+    focus.outerHTML = focusCard();
+    const next = $(".stage26 .focus26");
+    if (next) {
+      next.dataset.playing = String(player.playing);
+      watch(next);
+    }
+  }
   dock?.update();
   footer.classList.toggle("loaded", !!t);
   const summary = t ? art(t) + label(t) : "";
@@ -2183,7 +2236,7 @@ function now() {
   return `<div class="deck-art">${art(t, "full")}</div>
   <button class="grip" data-do="now" aria-label="Minimize player"><i></i><span>${isMusicId(t.id) ? "YouTube Music" : "From your library"}</span></button>
   <section class="deck-info">
-  <div class="deck-title">${label(t)}${btn("like:" + t.id, Star, loved ? "Unlike" : "Like", "", loved ? "starred" : "")}${btn("menu:" + t.id, Ellipsis, "Track options")}</div>
+  <div class="deck-title">${label(t)}${btn("like:" + t.id, Heart, loved ? "Unlike" : "Like", "", loved ? "starred heart" : "heart")}${btn("menu:" + t.id, Ellipsis, "Track options")}</div>
   ${s.pref.visual && player.a?.g && !s.pref.fast && !s.pref.battery ? '<canvas id="spectrum" width="480" height="72"></canvas>' : ""}
   <button data-do="lyrics" class="verse"><span>Lyrics</span>${icon(ChevronRight)}</button>
   ${progress() + controls(true) + volume()}
@@ -2286,8 +2339,8 @@ function settings() {
   const p = s.pref;
   const field = (k, l, type = "checkbox", a = 0, b = 100) =>
     `<label>${l}<input data-pref="${k}" type="${type}" ${type === "checkbox" ? (p[k] ? "checked" : "") : `min="${a}" max="${b}" value="${esc(k.startsWith("eq") ? p.eq[k[2]] : p[k])}"`}></label>`;
-  return `<section class="panel">${plusSettings(field)}<h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t, p.theme === t ? "primary" : "")).join("")}</div>
-${field(onWindows ? "pcLight" : "reduceTransparency", "Reduce transparency / Low-power graphics") + field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
+  return `<section class="panel">${plusSettings(field)}<h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t === "Glass" ? "Liquid Glass" : t, p.theme === t ? "primary" : "")).join("")}</div>
+${(onWindows ? field("pcLight", "Lightweight glass for older PCs") : "") + (window.LumaGlasmio ? field("nativeTabs", "Glasmio navigation") : "") + field("reduceTransparency", "Reduce transparency") + field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
 ${extras(field)}<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
@@ -2991,13 +3044,34 @@ async function action(code) {
       dialChoice = a;
       const section = $(".quick25");
       if (section) {
-        section.outerHTML = speedDial(
+        // Keep the activated tab and its scroll anchor in place. Removing the
+        // focused section used to jump the page and collapse the mobile dock.
+        const next = document.createElement("template");
+        next.innerHTML = speedDial(
           ids(s.recent.slice(0, 14)),
           ids(s.likes.slice(-14).reverse()),
         );
-        watch($(".quick25"));
+        const grid = next.content.querySelector(".speed25");
+        if (!grid) return;
+        const top = article.scrollTop;
+        for (const chip of section.querySelectorAll(".chips25 button")) {
+          chip.setAttribute(
+            "aria-pressed",
+            String(chip.dataset.do === "dial:" + a),
+          );
+        }
+        section.querySelector(".speed25").replaceWith(grid);
+        watch(grid);
         highlight();
-        $(".quick25 [aria-pressed=true]")?.focus({ preventScroll: true });
+        article.scrollTop = top;
+        // Keyboard and touch focus can scroll the activated tab into view.
+        // Reset the gesture baseline once the tab has its new layout.
+        if (mobile()) {
+          dock?.reveal();
+          requestAnimationFrame(() => {
+            if (section.isConnected) dock?.reveal();
+          });
+        }
       }
       return;
     }
@@ -3485,7 +3559,7 @@ document.onclick = (e) => {
         }
       }
     }
-    run(b.dataset.do);
+    withMotion(b, run);
   }
 };
 document.oncontextmenu = (e) => {
@@ -3574,6 +3648,7 @@ document.oninput = (e) => {
     if (
       k === "fast" ||
       k === "battery" ||
+      k === "oled" ||
       k === "pcLight" ||
       k === "reduceTransparency"
     ) {
@@ -3931,7 +4006,7 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma 2.5.4</h2><div class="actions">' +
+    '<h2>Luma 2.6.0</h2><div class="actions">' +
     act23("Hub", "Open hub") +
     act23("Studio", "Theme studio") +
     act23("Cloud", "Library sync") +
@@ -5331,4 +5406,5 @@ article.addEventListener(
   },
   { passive: true },
 );
+installSpatial();
 startApp();

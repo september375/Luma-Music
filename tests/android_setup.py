@@ -27,8 +27,8 @@ for pkg; do
       touch "$ANDROID_HOME/platform-tools/adb"
       chmod +x "$ANDROID_HOME/platform-tools/adb" ;;
     "ndk;27.2.12479018") touch "$ANDROID_HOME/ndk/27.2.12479018/source.properties" ;;
-    "platforms;android-37.0")
-      dir="$ANDROID_HOME/platforms/android-37.0"
+    "platforms;android-37.1"|"platforms;android-37.0")
+      dir="$ANDROID_HOME/platforms/${pkg#*;}"
       mkdir -p "$dir"
       echo stub > "$dir/android.jar"
       echo stub > "$dir/core-for-system-modules.jar" ;;
@@ -36,11 +36,13 @@ for pkg; do
 done
 ''')
     executable('ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang')
+    executable('build-tools/36.0.0/aapt2')
+    executable('platforms/android-36/android.jar')
     executable('build-tools/37.0.0/apksigner')
     executable('bin/curl', 'exit 101')
 
-    def run():
-        env = {**os.environ, 'ANDROID_HOME': root, 'GITHUB_ENV': root + '/env',
+    def run(legacy="false"):
+        env = {**os.environ, 'LUMA_LEGACY': legacy, 'ANDROID_HOME': root, 'GITHUB_ENV': root + '/env',
                'GITHUB_PATH': root + '/paths', 'RUNNER_TEMP': root,
                'PATH': root + '/bin:' + os.environ['PATH']}
         subprocess.run(['bash', '-c', script], env=env, check=True)
@@ -48,9 +50,11 @@ done
     run()
     arg = '--sdk_root=' + root
     assert (sdk/'calls').read_text().splitlines() == [
-        arg, 'platform-tools', 'ndk;27.2.12479018', arg, 'platforms;android-37.0']
+        arg, 'platform-tools', 'ndk;27.2.12479018', arg, 'platforms;android-37.1']
     (sdk/'calls').unlink()
     run()
     assert not (sdk/'calls').exists()
     assert 'NDK_HOME=' + root + '/ndk/27.2.12479018' in (sdk/'env').read_text()
-    print('SDK package selection passed')
+    run("true")
+    assert (sdk/'calls').read_text().splitlines() == [arg, 'platforms;android-37.0']
+    print('SDK package selection passed for Glasmio and legacy APKs')

@@ -61,7 +61,8 @@ def tier(page, selector, blur, alpha):
     else:
         assert '0.22)' in info[2] and '0.05)' in info[3], info
     if selector == 'footer':
-        assert info[4] == '16px' and '0px 12px 32px' in info[5], info
+        expected = '16px' if page.locator("body.mini").count() else '30px'
+        assert info[4] == expected and '0px 12px 32px' in info[5], info
 
 def shot(p, name):
     if os.getenv('LUMA_SHOTS'):
@@ -83,11 +84,13 @@ with sync_playwright() as pw:
         p.goto(url)
         p.wait_for_function('document.querySelector("#aura").dataset.palette?.includes("#d43342")')
         p.wait_for_function('!document.querySelector("#aura canvas+canvas").getAnimations().length')
-        assert p.locator('#aura').evaluate("e=>getComputedStyle(e).opacity")=='0.25'
+        assert p.locator('#aura').evaluate("e=>getComputedStyle(e).opacity")=='0.61'
         assert p.locator('footer .summary').evaluate("""e=>{
             const s=getComputedStyle(e,'::before');
             return s.opacity==='0.4' && s.backgroundImage.startsWith('url("data:image/png');
         }""")
+        p.wait_for_function("document.querySelector('footer').style.getPropertyValue('--album-rim').startsWith('url')")
+        assert p.locator('#aura canvas').first.evaluate('e=>e.width===448 && e.height===336')
         shot(p,'home'+str(w))
         tier(p,'footer',20,0.72)
         tier(p,'header',28,0.55)

@@ -1,6 +1,13 @@
 """Apply Luma assets to a fresh Tauri Android project."""
 from pathlib import Path
+import os
 import shutil
+
+# The regular APK uses native Compose tabs. The compatibility APK has no
+# dependency on API 31 classes and retains the original minimum SDK.
+glasmio = os.environ.get("LUMA_LEGACY", "false").lower() != "true"
+kotlin = "2.4.21" if glasmio else "2.4.10"
+
 import xml.etree.ElementTree as ET
 base=Path('src-tauri/gen/android/app/src/main')
 path=base/'AndroidManifest.xml'
@@ -43,7 +50,7 @@ build = app.parent / "build.gradle.kts"
 root_source = build.read_text()
 # Tauri's buildSrc also loads AGP, which brings its own Kotlin plugin into
 # the parent classloader. A root classpath override alone cannot replace it.
-kgp = "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.10"
+kgp = f"org.jetbrains.kotlin:kotlin-gradle-plugin:{kotlin}"
 root_source, count = re.subn(r'org.jetbrains.kotlin:kotlin-gradle-plugin:[0-9.]+',
                              kgp, root_source)
 if not count:
@@ -163,3 +170,53 @@ if not any(e.get(android+"name")==".LumaCarBrowser" for e in application.findall
     ET.SubElement(ET.SubElement(car,"intent-filter"),"action",{android+"name":"android.media.browse.MediaBrowserService"})
     ET.SubElement(application,"meta-data",{android+"name":"com.google.android.gms.car.application",android+"resource":"@xml/luma_automotive"})
 tree.write(path, encoding="utf-8", xml_declaration=True)
+
+# Only modify the generated Android host. Keep the web navigation available
+# until native layout succeeds. A fresh android init precedes either build.
+if glasmio:
+    shutil.copyfile(Path(__file__).with_name("GlasmioDock.kt"), activity.with_name("GlasmioDock.kt"))
+    src = activity.read_text()
+    if "private val glassDock" not in src:
+        src = src.replace(marker, marker + "\n  private val glassDock = GlasmioDock(this)", 1)
+        src = src.replace("galleryBridge.attach(webView)", "galleryBridge.attach(webView)\n    glassDock.attach(webView)", 1)
+        src = src.replace("audioEngine.destroy()", "glassDock.destroy()\n    audioEngine.destroy()", 1)
+        if "glassDock.attach(webView)" not in src or "glassDock.destroy()" not in src:
+            raise RuntimeError("Android host lifecycle has changed")
+        activity.write_text(src)
+    compose = f'org.jetbrains.kotlin:compose-compiler-gradle-plugin:{kotlin}'
+    project = build.read_text()
+    if compose not in project:
+        anchor = f'classpath("{kgp}")'
+        if anchor not in project:
+            raise RuntimeError("No Kotlin classpath for Compose")
+        build.write_text(project.replace(anchor, anchor + f'\n        classpath("{compose}")', 1))
+    src = gradle.read_text()
+    if "glasmio-ui:" not in src:
+        for anchor, replacement in (
+            ('id("org.jetbrains.kotlin.android")', 'id("org.jetbrains.kotlin.android")\n    id("org.jetbrains.kotlin.plugin.compose")'),
+            ("compileSdk = 37", "compileSdk { version = release(37) { minorApiLevel = 1 } }"),
+            ("minSdk = 26", "minSdk = 31"),
+            ("buildFeatures {", "buildFeatures {\n        compose = true"),
+            ("dependencies {", 'dependencies {\n    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")'),
+        ):
+            if src.count(anchor) != 1:
+                raise RuntimeError("Unexpected Android template at " + anchor)
+            src = src.replace(anchor, replacement, 1)
+        gradle.write_text(src)
+    # The 0.1.7 icon AAR stores its public catalogue in 73 numbered files.
+    # Only these five glyphs and the two catalogue tables are read by this dock.
+    # Keep the native libraries page-aligned and compress only the bytecode.
+    src = gradle.read_text()
+    if "val lumaSymbolFiles" not in src:
+        anchor = '    buildFeatures {'
+        if src.count(anchor) != 1:
+            raise RuntimeError("Cannot locate Android build features")
+        gradle.write_text(src.replace(anchor, """    // Glasmio 0.1.7, verified against assets/glasmio/sfcompose/index.sfc
+    val lumaSymbolFiles = setOf(30, 33, 39, 41, 48, 72)
+    androidResources.ignoreAssetsPatterns.addAll(
+        (0..72).filterNot { it in lumaSymbolFiles }.map { "$it.sfc" }
+    )
+    packaging.dex.useLegacyPackaging = true
+""" + anchor, 1))
+elif "glasmio-ui:" in gradle.read_text():
+    raise RuntimeError("Please generate a fresh Android project before changing the APK variant")

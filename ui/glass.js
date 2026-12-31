@@ -99,13 +99,209 @@ function lens(w, h, r, key) {
     svg("feDisplacementMap", {
       in: "SourceGraphic",
       in2: "normal",
-      scale: rim * 1.47,
+      scale: rim * 3.25,
       xChannelSelector: "R",
       yChannelSelector: "G",
     }),
   );
   return filter;
 }
+
+// Sample a tiny version of the same album wash underneath each rounded edge.
+// The reflection is static between cover or layout changes, even on PCs
+// where the GPU cannot afford displacement or backdrop sampling.
+const shell =
+  "aside,header,footer,nav,dialog[open],.lyric-tools,.queueTools,#panel23,#deck .controls";
+const rims = new Map();
+const stillRims = new Set();
+let sample,
+  rimFrame,
+  rimTimer,
+  epoch = 0;
+function edge(el, { width: w, height: h, x: left, y: top }, r) {
+  const key = [
+    Math.round(w),
+    Math.round(h),
+    Math.round(left / 40),
+    Math.round(top / 40),
+    Math.round(r),
+    epoch,
+  ].join("-");
+  if (rims.has(key)) return rims.get(key);
+  const ratio = Math.min(
+    0.96,
+    900 / Math.max(w, h),
+    Math.sqrt(86000 / (w * h)),
+  );
+  const canvas = document.createElement("canvas");
+  const W = (canvas.width = Math.ceil(w * ratio)),
+    H = (canvas.height = Math.ceil(h * ratio));
+  const ctx = canvas.getContext("2d"),
+    img = ctx.createImageData(W, H);
+  const clamp = (x, hi) => Math.min(hi, Math.max(0, x));
+  const lip = Math.min(r, 11);
+  for (let y = 0; y < H; y++) {
+    const Y = ((y + 0.5) * h) / H - h / 2;
+    const dy = Math.max(0, Math.abs(Y) - h / 2 + r);
+    for (let x = 0; x < W; x++) {
+      const X = ((x + 0.5) * w) / W - w / 2;
+      if (!dy && Math.abs(X) < w / 2 - r) continue;
+      const dx = Math.max(0, Math.abs(X) - w / 2 + r);
+      const length = Math.sqrt(dx * dx + dy * dy);
+      const inset = r - length;
+      if (inset < -0.5 || inset > lip || !length) continue;
+      const nx = (Math.sign(X) * dx) / length,
+        ny = (Math.sign(Y) * dy) / length;
+      const sx = clamp(
+        Math.floor((96 * (left + X + w / 2 + nx * 95)) / innerWidth),
+        95,
+      );
+      const sy = clamp(
+        Math.floor((72 * (top + Y + h / 2 + ny * 95)) / innerHeight),
+        71,
+      );
+      const scene = (sy * 96 + sx) * 4,
+        index = (y * W + x) * 4;
+      const light = Math.pow(Math.abs(nx * 0.69 + ny * 0.72), 6);
+      const t = clamp(inset / lip, 1);
+      const edge = Math.pow(1 - t, 5);
+      const silk = Math.exp(-Math.pow((t - 0.33) * 5, 2));
+      const mix = edge * (0.6 + light * 0.4);
+      for (let c = 0; c < 3; c++) {
+        const color = Math.min(255, sample[scene + c] * 1.7 + 55);
+        img.data[index + c] = color + (255 - color) * mix;
+      }
+      img.data[index + 3] =
+        255 *
+        clamp(
+          edge * (0.26 + 0.91 * light) + silk * (0.07 + 0.17 * light),
+          0.99,
+        );
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const result = 'url("' + canvas.toDataURL() + '")';
+  if (rims.size >= 10) rims.delete(rims.keys().next().value);
+  rims.set(key, result);
+  return result;
+}
+const rimObserver =
+  typeof ResizeObserver === "undefined"
+    ? null
+    : new ResizeObserver((entries) => {
+        clearTimeout(rimTimer);
+        if (entries.some((e) => !e.target.style.getPropertyValue("--album-rim")))
+          queueRims();
+        else rimTimer = setTimeout(queueRims, 110);
+      });
+function queueRims() {
+  if (rimFrame || !sample || document.hidden) return;
+  rimFrame = requestAnimationFrame(() => {
+    rimFrame = 0;
+    const layouts = [];
+    for (const el of stillRims) {
+      if (!el.isConnected || !el.offsetWidth || !el.offsetHeight) continue;
+      const box = el.getBoundingClientRect();
+      const r = Math.min(
+        parseFloat(getComputedStyle(el).borderTopLeftRadius) || 18,
+        box.width / 2,
+        box.height / 2,
+      );
+      if (box.width * box.height < 340000 && r > 0) layouts.push([el, box, r]);
+    }
+    for (const [el, box, r] of layouts)
+      el.style.setProperty("--album-rim", edge(el, box, r));
+  });
+}
+function syncRims() {
+  const live =
+    document.body.dataset.theme === "Glass" &&
+    !document.hidden &&
+    !document.body.matches(".solidGlass");
+  const next = new Set(live ? document.querySelectorAll(shell) : []);
+  for (const el of stillRims)
+    if (!next.has(el)) {
+      rimObserver?.unobserve(el);
+      stillRims.delete(el);
+      el.style.removeProperty("--album-rim");
+    }
+  let changed = false;
+  for (const el of next)
+    if (!stillRims.has(el)) {
+      stillRims.add(el);
+      rimObserver?.observe(el);
+      changed = true;
+    }
+  if (!live) {
+    rims.clear();
+    clearTimeout(rimTimer);
+    releaseShine();
+  } else if (changed) queueRims();
+}
+document.getElementById("aura").addEventListener("palette", (e) => {
+  const c = document.createElement("canvas");
+  c.width = 96;
+  c.height = 72;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(e.detail, 0, 0, 96, 72);
+  sample = ctx.getImageData(0, 0, 96, 72).data;
+  epoch++;
+  rims.clear();
+  queueRims();
+});
+let shine,
+  shineFrame,
+  shineX = 0,
+  shineY = 0;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function releaseShine() {
+  cancelAnimationFrame(shineFrame);
+  shineFrame = 0;
+  shine?.style.removeProperty("--shine-x");
+  shine?.style.removeProperty("--shine-y");
+  shine = null;
+}
+function light(e) {
+  const panel = e.target.closest?.(
+    "header,footer,nav,dialog[open],#deck .controls",
+  );
+  if (
+    !panel ||
+    reduceMotion.matches ||
+    document.body.matches(".leanGlass,.quiet,.gliding") ||
+    !stillRims.has(panel)
+  ) {
+    if (shine) releaseShine();
+    return;
+  }
+  if (shine !== panel) {
+    releaseShine();
+    shine = panel;
+  }
+  shineX = e.clientX;
+  shineY = e.clientY;
+  if (!shineFrame)
+    shineFrame = requestAnimationFrame(() => {
+      shineFrame = 0;
+      const box = shine.getBoundingClientRect();
+      shine.style.setProperty(
+        "--shine-x",
+        Math.round(shineX - box.left) + "px",
+      );
+      shine.style.setProperty("--shine-y", Math.round(shineY - box.top) + "px");
+    });
+}
+document.addEventListener("pointermove", light, { passive: true });
+document.addEventListener("pointerdown", light, { passive: true });
+document.addEventListener("pointercancel", releaseShine, { passive: true });
+document.addEventListener(
+  "pointerup",
+  (e) => {
+    if (e.pointerType !== "mouse") releaseShine();
+  },
+  { passive: true },
+);
+document.addEventListener("pointerleave", releaseShine, { passive: true });
 
 const supported =
   /Chrom(e|ium)\//.test(navigator.userAgent) &&
@@ -205,6 +401,7 @@ function glide(event) {
 document.addEventListener("scroll", glide, { capture: true, passive: true });
 
 export function syncGlass() {
+  syncRims();
   if (!supported) return;
   const body = document.body;
   if (
@@ -256,9 +453,7 @@ export function syncGlass() {
       observer.unobserve(el);
       surfaces.delete(el);
     }
-  for (const el of document.querySelectorAll(
-    "aside,header,footer,nav,dialog[open],.lyric-tools,.queueTools,#panel23",
-  )) {
+  for (const el of document.querySelectorAll(shell)) {
     if (!surfaces.has(el)) {
       surfaces.add(el);
       observer.observe(el, { box: "border-box" });
