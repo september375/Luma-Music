@@ -3,7 +3,7 @@ from pathlib import Path
 import os
 import shutil
 
-# The regular APK uses native Compose tabs. The compatibility APK has no
+# The regular APK uses native Glasmio surfaces and controls. The compatibility APK has no
 # dependency on API 31 classes and retains the original minimum SDK.
 glasmio = os.environ.get("LUMA_LEGACY", "false").lower() != "true"
 kotlin = "2.4.21" if glasmio else "2.4.10"
@@ -174,7 +174,8 @@ tree.write(path, encoding="utf-8", xml_declaration=True)
 # Only modify the generated Android host. Keep the web navigation available
 # until native layout succeeds. A fresh android init precedes either build.
 if glasmio:
-    shutil.copyfile(Path(__file__).with_name("GlasmioDock.kt"), activity.with_name("GlasmioDock.kt"))
+    for name in ("GlasmioDock.kt", "GlasmioScene.kt"):
+        shutil.copyfile(Path(__file__).with_name(name), activity.with_name(name))
     src = activity.read_text()
     if "private val glassDock" not in src:
         src = src.replace(marker, marker + "\n  private val glassDock = GlasmioDock(this)", 1)
@@ -220,3 +221,20 @@ if glasmio:
 """ + anchor, 1))
 elif "glasmio-ui:" in gradle.read_text():
     raise RuntimeError("Please generate a fresh Android project before changing the APK variant")
+
+# An optional, independently installable debug build. The generated Kotlin and
+# JNI namespace must stay the same. Normal Android builds keep the original ID.
+if glasmio and os.environ.get("LUMA_PREVIEW", "").lower() == "true":
+    # Tauri rewrites the debug application ID when its CLI runs. Pass this file
+    # to android build with --config so the package suffix survives generation.
+    Path("src-tauri/gen/android/luma-preview.json").write_text(
+        '{"bundle":{"android":{"debugApplicationIdSuffix":".glasspreview"}}}\n'
+    )
+    debug = base.parent / "debug/res/values"
+    debug.mkdir(parents=True, exist_ok=True)
+    (debug / "luma_preview.xml").write_text(
+        '<resources>\n'
+        '    <string name="app_name">Luma Glass</string>\n'
+        '    <string name="main_activity_title">Luma Glass</string>\n'
+        '</resources>\n'
+    )

@@ -1,3 +1,4 @@
+import { installAndroidGlass } from "./android-glass.js";
 // Short, input-driven animations. No ticker, audio hooks or per-track listeners.
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const body = document.body;
@@ -109,7 +110,7 @@ export function swapResults(box, html) {
 
 function glide(button) {
   const group = button.closest(".chips25,.filters");
-  if (!group) return;
+  if (!group || group.dataset.material === "segments") return;
   const previous = group.querySelector('[aria-pressed="true"],.primary');
   if (!previous || button === previous) return;
   const start = previous.getBoundingClientRect();
@@ -269,112 +270,6 @@ export function withMotion(button, run) {
   return run(command);
 }
 
-// The native overlay is optional. Keep the WebView buttons live until the
-// Compose host has acknowledged this layout. Never send track or user data.
-function attachNativeDock(bridge) {
-  if (!bridge?.postMessage) return;
-  const nav = document.querySelector("nav"),
-    aura = document.querySelector("#aura");
-  const deck = document.querySelector("#deck"),
-    dialog = document.querySelector("dialog");
-  const setNative = (visible) => {
-    nav.toggleAttribute("data-native", visible);
-    if (visible) nav.setAttribute("aria-hidden", "true");
-    else nav.removeAttribute("aria-hidden");
-  };
-  let last = "",
-    generation = 0,
-    pending = 0,
-    shown = false;
-  function update() {
-    pending = 0;
-    const box = nav.getBoundingClientRect();
-    const show = !!(
-      speed() &&
-      body.dataset.theme === "Glass" &&
-      !body.matches(
-        ".leanGlass,.solidGlass,.mini,.immersive,.fold24,.hidden,.webDock",
-      ) &&
-      deck.hidden &&
-      !dialog.open &&
-      !document.getElementById("panel23") &&
-      box.width >= 265 &&
-      box.height > 40 &&
-      box.top > innerHeight * 0.5 &&
-      getComputedStyle(nav).visibility !== "hidden" &&
-      matchMedia("(max-width:760px) and (min-height:521px)").matches
-    );
-    const state = show
-      ? {
-          show,
-          tab: Number(
-            nav.querySelector(".selected")?.dataset.do.slice(4) ?? -1,
-          ),
-          x: box.left / innerWidth,
-          y: (box.top + box.height / 2) / innerHeight,
-          width: box.width / innerWidth,
-          palette: (aura.dataset.palette || "").split(" "),
-        }
-      : { show: false };
-    const key = JSON.stringify(state);
-    if (key === last) return;
-    last = key;
-    if (!show) {
-      shown = false;
-      setNative(false);
-    }
-    try {
-      bridge.postMessage(
-        JSON.stringify({ ...state, generation: ++generation }),
-      );
-    } catch {
-      shown = false;
-      setNative(false);
-    }
-  }
-  function schedule() {
-    if (!pending) pending = requestAnimationFrame(update);
-  }
-  bridge.onmessage = ({ data }) => {
-    try {
-      const msg = JSON.parse(data);
-      if (msg.generation !== generation) return;
-      if (typeof msg.visible === "boolean") {
-        shown = msg.visible;
-        setNative(shown);
-      }
-      if (shown && [0, 1, 3, 10, 2].includes(msg.tab))
-        nav.querySelector('[data-do="nav:' + msg.tab + '"]')?.click();
-    } catch {
-      setNative(false);
-    }
-  };
-  const observer = new MutationObserver(schedule);
-  observer.observe(body, {
-    attributes: true,
-    attributeFilter: ["class", "data-theme", "data-view"],
-    childList: true,
-  });
-  observer.observe(nav, {
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["class"],
-    childList: true,
-  });
-  observer.observe(aura, {
-    attributes: true,
-    attributeFilter: ["data-palette"],
-  });
-  observer.observe(deck, { attributes: true, attributeFilter: ["hidden"] });
-  observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
-  window.addEventListener("resize", schedule);
-  window.visualViewport?.addEventListener("resize", schedule);
-  document.addEventListener("visibilitychange", schedule);
-  reduced.addEventListener?.("change", schedule);
-  new ResizeObserver(schedule).observe(nav);
-  schedule();
-}
-
 export function installSpatial() {
   document.addEventListener("input", squash);
   const input = document.getElementById("search");
@@ -387,5 +282,5 @@ export function installSpatial() {
   narrow.addEventListener?.("change", hint);
   hint();
   input.addEventListener("focus", () => unroll(input));
-  if (window.ResizeObserver) attachNativeDock(window.LumaGlasmio);
+  installAndroidGlass(window.LumaGlasmio, reduced);
 }

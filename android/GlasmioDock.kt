@@ -29,8 +29,8 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-// Only the expanded tab bar is native. The existing WebView owns navigation,
-// the collapsible mini-player, playback state and accessibility on fallback.
+// The navigation bar sits above Wry. The rest of the glass is composed
+// below the transparent web content, with a shared, origin-checked bridge.
 class GlasmioDock(private val activity: MainActivity) {
     private val items = listOf(
         GlasmioTabItem(0, "Home", SfSymbol.HouseFilled),
@@ -44,6 +44,11 @@ class GlasmioDock(private val activity: MainActivity) {
     private var layer: ComposeView? = null
     private var reply: JavaScriptReplyProxy? = null
     private var generation = 0
+    private val scene = GlasmioScene(activity) { id, value ->
+        if (value.isFinite() && !activity.isDestroyed) {
+            reply?.postMessage("""{"control":$id,"value":$value,"generation":$generation}""")
+        }
+    }
 
     @Composable
     private fun Dock() {
@@ -84,14 +89,32 @@ class GlasmioDock(private val activity: MainActivity) {
         WebViewCompat.addWebMessageListener(view, "LumaGlasmio", origins) { _, msg, _, main, proxy ->
             if (!main || activity.isDestroyed) return@addWebMessageListener
             val text = msg.data ?: return@addWebMessageListener
-            if (text.length > 512) return@addWebMessageListener
+            if (text.length > 64000) return@addWebMessageListener
             val data = runCatching { JSONObject(text) }.getOrNull() ?: return@addWebMessageListener
+            if (data.has("seek")) {
+                if (data.optInt("generation") == generation) {
+                    scene.setProgress(data.optInt("seek"), data.optDouble("progress").toFloat())
+                }
+                return@addWebMessageListener
+            }
             generation = data.optInt("generation")
             reply = proxy
-            val ok = data.optBoolean("show") && view.isHardwareAccelerated &&
-                view.isAttachedToWindow && place(view, data)
+            val palette = data.optJSONArray("palette")
+            val shades = (0 until minOf(4, palette?.length() ?: 0)).mapNotNull {
+                val hex = palette?.optString(it) ?: return@mapNotNull null
+                if (hex.matches(Regex("#[A-Fa-f0-9]{6}"))) Color(android.graphics.Color.parseColor(hex)) else null
+            }
+            if (shades.size >= 2) colors = shades
+            val enabled = view.isHardwareAccelerated && view.isAttachedToWindow
+            val page = data.optJSONObject("stage")
+            val ready = enabled && page != null && runCatching {
+                scene.update(view, page, colors)
+            }.getOrDefault(false)
+            if (!ready) scene.hide()
+            val ok = enabled && data.optBoolean("show") &&
+                runCatching { place(view, data) }.getOrDefault(false)
             if (!ok) layer?.visibility = View.GONE
-            proxy.postMessage("""{"visible":$ok,"generation":$generation}""")
+            proxy.postMessage("""{"visible":$ok,"scene":$ready,"generation":$generation}""")
         }
     }
 
@@ -105,12 +128,6 @@ class GlasmioDock(private val activity: MainActivity) {
         val density = root.resources.displayMetrics.density
         if (w <= 0 || h <= 0 || x !in 0.0..0.45 || width !in 0.2..1.0 ||
             y !in 0.52..1.0 || x + width > 1.01 || w * width < 265 * density) return false
-        val palette = data.optJSONArray("palette")
-        val shades = (0 until minOf(4, palette?.length() ?: 0)).mapNotNull {
-            val hex = palette?.optString(it) ?: return@mapNotNull null
-            if (hex.matches(Regex("#[A-Fa-f0-9]{6}"))) Color(android.graphics.Color.parseColor(hex)) else null
-        }
-        if (shades.size >= 2) colors = shades
         selected = data.optInt("tab", -1).takeIf { k -> items.any { it.key == k } } ?: -1
         val a = IntArray(2)
         val b = IntArray(2)
@@ -135,6 +152,7 @@ class GlasmioDock(private val activity: MainActivity) {
 
     fun destroy() {
         reply = null
+        scene.destroy()
         layer?.let {
             (it.parent as? FrameLayout)?.removeView(it)
             it.disposeComposition()

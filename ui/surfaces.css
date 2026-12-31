@@ -1402,13 +1402,6 @@ body[data-theme="Glass"] header #add button {
 body:not(.fast) article > :is(.now, .panel, .home-view, .grid) {
   animation: none;
 }
-body .links:before {
-  top: 0 !important;
-  transform: translate3d(0, calc(var(--at) * var(--item)), 0);
-  transition:
-    transform var(--speed) cubic-bezier(0.21, 0.8, 0.19, 1),
-    opacity var(--tap);
-}
 @media (prefers-reduced-motion: no-preference) {
   body:not(.quiet) :is(button, .row, .card, .settingGroup label) {
     transition:
@@ -1992,6 +1985,13 @@ body[data-theme="Glass"]
 body[data-theme="Glass"] .links button:not(.selected) svg {
   color: #fffb;
 }
+/* Keep the gliding lens as the only pill, including while hovering. */
+body[data-theme="Glass"] .links button:hover {
+  background: transparent;
+}
+body[data-theme="Glass"] .links button:hover svg {
+  color: white;
+}
 body[data-theme="Glass"] .home-view :is(.hero .pill, .shelf-head button) {
   border: 1px solid #fff3;
   border-radius: 32px;
@@ -2422,4 +2422,141 @@ body[data-theme="Glass"] .focus26 .focus-text .label b {
 }
 body[data-theme="Glass"].solidGlass :is(.speed25 button, .shortcuts button) {
   background: #292937;
+}
+
+/* Android only. Compose presents the material under the text and hit targets.
+   Each element keeps its web paint until its own native part is acknowledged. */
+body[data-glasmio][data-theme="Glass"] {
+  background: transparent !important;
+  --ink: #fff;
+  --sub: #e0dded;
+}
+body[data-glasmio] #aura {
+  visibility: hidden;
+}
+body[data-glasmio] #wall {
+  opacity: .18;
+}
+body[data-glasmio] #lyricBackdrop.ready {
+  opacity: .48;
+}
+body[data-glasmio][data-theme="Glass"] [data-material]:not([data-material="group"]),
+body[data-glasmio][data-theme="Glass"] :is(.chips25,.filters)[data-material="segments"] button {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body[data-glasmio] [data-material="primary"] {
+  color: #fff !important;
+}
+body[data-glasmio] nav[data-native] {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body[data-glasmio] :is(header,footer,aside,nav,dialog,#panel23,.lyric-tools,.queueTools)[data-material]::after {
+  content: none !important;
+}
+body[data-glasmio] :is(.settingGroup,dialog) input[type="checkbox"] {
+  flex: 0 0 63px;
+  min-width: 63px;
+  width: 63px;
+  height: 28px;
+}
+body[data-glasmio] :is(.settingGroup,.volume,.volumeSheet,.progress,dialog) input[type="range"] {
+  height: 36px !important;
+  min-width: 66px;
+}
+body[data-glasmio] #deck input[type="range"] {
+  height: 30px !important;
+}
+body[data-glasmio] input:is([data-material="slider"],[data-material="switch"]) {
+  opacity: 0;
+  touch-action: pan-y;
+}
+body[data-glasmio] label:has(input[data-material]:focus-visible),
+body[data-glasmio] .volume:has(input[data-material]:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+body[data-glasmio][data-theme="Glass"] :is(.chips25,.filters) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0,1fr);
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  gap: 0;
+  padding: 0;
+  border: 0;
+}
+body[data-glasmio][data-theme="Glass"] :is(.chips25,.filters) button:not(:disabled) {
+  min-width: 0;
+  width: 100%;
+  padding: 1px;
+  font-size: clamp(10px, 3.1vw, 13px);
+  white-space: nowrap;
+  overflow: hidden;
+  color: #fffe;
+}
+body[data-glasmio] :is(.chips25,.filters) button:is([aria-pressed="true"],.primary) {
+  font-weight: 800 !important;
+  color: white !important;
+}
+body[data-glasmio] [data-material="segments"] .slide26 { display: none; }
+body[data-glasmio][data-theme="Glass"] .quick25 {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+body[data-glasmio] .quick25 h2 { order: -1; }
+body[data-glasmio][data-theme="Glass"] .speed25 button,
+body[data-glasmio][data-theme="Glass"] .shortcuts button {
+  background-color: #ffffff09;
+  box-shadow: none;
+}
+body[data-glasmio] #search { color: white; }
+body[data-glasmio] [data-material="playing"] { color: white; }
+body[data-glasmio]:not(.immersive,.mini) article {
+  /* Keep a hint of scrolling art behind the floating chrome while preserving
+     text contrast. There is no second full-screen CSS blur pass. */
+  --clear-top: calc(var(--headroom) + var(--header-space) - 8px);
+  --clear-bottom: calc(100% - var(--bottom));
+  -webkit-mask-image: linear-gradient(to bottom,
+    #0001 0 var(--clear-top), #000 calc(var(--clear-top) + 12px)
+    var(--clear-bottom), #0001 calc(var(--clear-bottom) + 18px));
+}
+body[data-glasmio].fold24 article { --clear-bottom: calc(100% - 84px); }
+body[data-glasmio="deck"] #deck.raised,
+body[data-glasmio="modal"] #deck.raised {
+  background: transparent !important;
+}
+body[data-glasmio="deck"] #deck.raised::before,
+body[data-glasmio="deck"] #deck.raised::after,
+body[data-glasmio="modal"] #deck.raised::before,
+body[data-glasmio="modal"] #deck.raised::after {
+  content: none !important;
+}
+body[data-glasmio="deck"] > :is(main,aside,nav,footer,#panel23,#lyricBackdrop),
+body[data-glasmio="modal"] > :is(main,aside,nav,footer,#panel23,#lyricBackdrop,#deck) {
+  opacity: .12;
+  filter: blur(3px);
+}
+body[data-glasmio="modal"] dialog[open]::backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: #08051522 !important;
+}
+body[data-glasmio="deck"] #deck .verse { padding-inline: 16px; }
+body[data-glasmio="deck"] #deck .deck-tools { padding: 5px 2px; }
+body[data-glasmio="deck"] #deck .deck-tools button { min-width: 0; }
+body[data-glasmio="deck"] #deck .deck-title button { flex-shrink: 0; }
+body[data-glasmio="deck"] #deck .controls { padding-inline: 8px; }
+@media (max-width: 760px) {
+  body[data-glasmio] article .settingGroup { padding: 15px; }
+  body[data-glasmio] .settingGroup .actions { gap: 7px; }
+  body[data-glasmio] .settingGroup label { min-height: 55px; }
 }

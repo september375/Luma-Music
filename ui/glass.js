@@ -217,7 +217,7 @@ function syncRims() {
   const live =
     document.body.dataset.theme === "Glass" &&
     !document.hidden &&
-    !document.body.matches(".solidGlass");
+    !document.body.matches(".solidGlass,[data-glasmio]");
   const next = new Set(live ? document.querySelectorAll(shell) : []);
   for (const el of stillRims)
     if (!next.has(el)) {
@@ -379,6 +379,7 @@ let still;
 function glide(event) {
   const b = document.body;
   if (
+    b.dataset.glasmio ||
     b.dataset.theme !== "Glass" ||
     b.classList.contains("fast") ||
     b.classList.contains("leanGlass") ||
@@ -406,6 +407,7 @@ export function syncGlass() {
   const body = document.body;
   if (
     document.hidden ||
+    body.dataset.glasmio ||
     body.dataset.theme !== "Glass" ||
     body.classList.contains("fast") ||
     body.classList.contains("leanGlass")

@@ -14,6 +14,7 @@ import fontLicense from "luma-font-license";
 import iconsLicense from "../docs/Material-Icons-LICENSE.txt";
 import { menuMotion, reveal } from "./motion.js";
 import { rounded } from "./glyphs.js";
+import { syncAndroidSeek } from "./android-glass.js";
 import { installSpatial, swapResults, withMotion } from "./spatial.js";
 import { syncGlass } from "./glass.js";
 import { createAmbient } from "./ambient.js";
@@ -2246,6 +2247,7 @@ function now() {
 function paintDeck(time, d) {
   const micro = mobile() ? $("footer .micro") : null;
   const pct = d ? Math.min(1, Math.max(0, time / d)) : 0;
+  if (!$("#deck").hidden && window.LumaGlasmio) syncAndroidSeek(pct);
   if (micro) micro.style.transform = "scaleX(" + pct + ")";
   if ($("#deck").hidden) return;
   const verse = $("#deck .verse span");
@@ -2340,7 +2342,7 @@ function settings() {
   const field = (k, l, type = "checkbox", a = 0, b = 100) =>
     `<label>${l}<input data-pref="${k}" type="${type}" ${type === "checkbox" ? (p[k] ? "checked" : "") : `min="${a}" max="${b}" value="${esc(k.startsWith("eq") ? p.eq[k[2]] : p[k])}"`}></label>`;
   return `<section class="panel">${plusSettings(field)}<h2>Appearance</h2><div class="actions">${["Glass", "Studio", "Dark", "Light"].map((t) => pill("theme:" + t, p.theme === t ? Check : null, t === "Glass" ? "Liquid Glass" : t, p.theme === t ? "primary" : "")).join("")}</div>
-${(onWindows ? field("pcLight", "Lightweight glass for older PCs") : "") + (window.LumaGlasmio ? field("nativeTabs", "Glasmio navigation") : "") + field("reduceTransparency", "Reduce transparency") + field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
+${(onWindows ? field("pcLight", "Lightweight glass for older PCs") : "") + (window.LumaGlasmio ? field("nativeTabs", "Glasmio across the app") : "") + field("reduceTransparency", "Reduce transparency") + field("fast", "Performance mode") + field("compact", "Compact player") + (p.theme === "Studio" ? "" : field("auto", "Match playing artwork") + field("accent", "Accent colour", "color")) + field("scale", "Interface scale", "range", 85, 120) + field("motion", "Animation duration", "range", 0, 180)}
 ${p.theme === "Glass" ? field("glass", "Glass opacity", "range", 20, 95) + field("blur", "Frost radius", "range", 0, 46) : ""}
 ${window.LumaGallery ? "<h2>Home screen icon</h2><p>Choose a photo for a Luma shortcut. The app drawer keeps the original icon.</p>" + pill("homeIcon", ImagePlus, "Choose from gallery") : ""}
 ${extras(field)}<h2>Local playback</h2>${field("fade", "Crossfade · seconds", "number", 0, 10)}
@@ -4006,7 +4008,7 @@ function mobileLine() {
 const tool = (a, l) => pill("x" + a, null, l);
 function plusSettings(field) {
   return (
-    '<h2>Luma 2.6.0</h2><div class="actions">' +
+    '<h2>Luma 2.6.1</h2><div class="actions">' +
     act23("Hub", "Open hub") +
     act23("Studio", "Theme studio") +
     act23("Cloud", "Library sync") +

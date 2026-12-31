@@ -207,6 +207,7 @@ export function createAmbient(aura, deck) {
     document.body.style.setProperty("--static-wash", next);
     document.body.style.setProperty("--cover-glow", sample?.glow || "none");
     const palette = sample?.palette || fallback;
+    if (window.LumaGlasmio) aura.glassCover = sample?.thumbnail || "";
     aura.dataset.palette = palette.join(" ");
     palette.forEach((v, i) => document.body.style.setProperty("--tone" + i, v));
     aura.dispatchEvent(new CustomEvent("palette", { detail: wash }));
@@ -287,6 +288,13 @@ export function createAmbient(aura, deck) {
       ctx.drawImage(image, 0, 0, 48, 48);
       const palette = dominantColors(ctx.getImageData(0, 0, 48, 48).data);
       const sample = { palette, wash: field(palette), glow: glow(ctx.canvas) };
+      // Only the Android renderer needs a tiny artwork sample. The original
+      // full-size image, URLs, tags and file paths never cross this bridge.
+      if (window.LumaGlasmio) {
+        const thumb = surface(128);
+        thumb.drawImage(image, 0, 0, 128, 128);
+        sample.thumbnail = thumb.canvas.toDataURL("image/jpeg", .78).split(",")[1];
+      }
       if (cache.size >= 4) cache.delete(cache.keys().next().value);
       cache.set(key, sample);
       show(sample, animate);

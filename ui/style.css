@@ -187,15 +187,22 @@ aside {
 .links:before {
   content: "";
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: -1;
+  pointer-events: none;
+  /* Each step is one button. Include the glass rim in that height. */
+  box-sizing: border-box;
   width: 100%;
   height: var(--item);
-  top: calc(var(--at) * var(--item));
+  transform: translate3d(0, calc(var(--at) * 100%), 0);
   background: var(--hover);
   box-shadow: inset 0 1px var(--line);
   border-radius: 15px;
   opacity: var(--show);
-  transition: top var(--speed);
+  transition:
+    transform var(--speed) cubic-bezier(0.21, 0.8, 0.19, 1),
+    opacity var(--tap);
 }
 .links button {
   width: 100%;
@@ -1050,11 +1057,6 @@ body[data-theme="Glass"] .hero .pill:not(.white) {
 body[data-theme="Glass"] .shortcuts button:hover {
   background: var(--lens), #ffffff18;
 }
-body[data-theme="Glass"] .links:before {
-  top: 0;
-  transform: translateY(calc(var(--at) * 100%));
-  transition: transform var(--speed);
-}
 body:not([data-theme="Glass"])
   :is(aside, footer, nav, .panel, dialog, .shortcuts button),
 body.fast :is(aside, footer, nav, dialog) {
@@ -1156,7 +1158,7 @@ body[data-theme="Glass"] :is(aside, nav, footer, dialog, .for-you) {
 body[data-theme="Glass"] nav {
   border-radius: 32px;
 }
-body[data-theme="Glass"] :is(nav, .links) .selected {
+body[data-theme="Glass"] nav .selected {
   background: linear-gradient(150deg, #ffffff2e, #ffffff0d);
   box-shadow:
     inset 0 1px 0 #fffa,
